@@ -1,0 +1,130 @@
+# SickleCare Backend
+
+A REST API that helps people living with Sickle Cell Disease keep their health records in one place, log symptoms, get an early warning before a possible crisis, get medication and appointment reminders, and find blood donors.
+
+Personal capstone project for the TechCrush Backend Development programme, by Oladele Ogunyemi and Orji Onyinyechi Lilian.
+
+> SickleCare supports self management and record keeping. It does not diagnose conditions or replace medical advice. In a crisis or emergency, contact a healthcare professional or go to a hospital.
+
+## Tech stack
+
+| Part             | Technology                                                |
+| ---------------- | --------------------------------------------------------- |
+| Runtime          | Node.js 26, Express 5                                     |
+| Database         | PostgreSQL, through `pg` with plain SQL (no ORM)          |
+| Auth             | JWT, passwords hashed with bcryptjs                       |
+| Validation       | express-validator                                         |
+| Reminders        | node-cron, every minute                                   |
+| External APIs    | Email (Gmail or Brevo), Groq (AI summary), OpenWeatherMap |
+| Testing and docs | node:test, a Postman collection, this README              |
+
+## Getting started
+
+1. **Install PostgreSQL.** On a Mac, the easiest way is [Postgres.app](https://postgresapp.com): drag it to Applications, open it and click Initialize. To use `psql` in the terminal, add its tools to your PATH once:
+
+   ```bash
+   sudo mkdir -p /etc/paths.d && echo /Applications/Postgres.app/Contents/Versions/latest/bin | sudo tee /etc/paths.d/postgresapp
+   ```
+
+   Then open a new terminal.
+
+2. **Create the database:**
+
+   ```bash
+   createdb sicklecare
+   ```
+
+3. **Install packages and set up `.env`:**
+
+   ```bash
+   npm install
+   cp .env.example .env
+   ```
+
+   Fill in `JWT_SECRET` (the file shows how to generate one). Email, Groq and OpenWeatherMap can stay empty while you develop: emails are printed in the terminal instead.
+
+4. **Create the tables, then start the server:**
+
+   ```bash
+   npm run db:migrate
+   npm run dev
+   ```
+
+   Check it at http://localhost:4000/api/v1/health.
+
+## Scripts
+
+| Command              | What it does                                                   |
+| -------------------- | -------------------------------------------------------------- |
+| `npm run dev`        | Start with nodemon, restarting on every save                   |
+| `npm start`          | Start without nodemon (production)                             |
+| `npm run db:migrate` | Run the migrations that haven't run yet                        |
+| `npm run db:status`  | List which migrations have run                                 |
+| `npm run db:reset`   | Delete every table and run all migrations again (laptops only) |
+| `npm test`           | Run the tests in `test/`                                       |
+| `npm run format`     | Format the code with Prettier                                  |
+
+## Project structure
+
+```
+migrations/          SQL files that create the tables, run in number order
+scripts/             migrate.js and resetDb.js
+src/
+  app.js             Express setup and middleware
+  server.js          connects to Postgres, starts the reminder job and the server
+  config/            env.js (settings from .env), db.js (the connection pool)
+  controllers/       one file per endpoint, grouped by feature
+  jobs/              the reminder job
+  middleware/        auth, errors, validation, rate limits, logging
+  routes/            which URL goes to which controller, with its checks
+  services/          email, Groq, weather, crisis risk rules, reminders
+  utils/             constants, AppError, tokens, pagination
+  validators/        express-validator rules
+test/                node:test files
+```
+
+## Working with PostgreSQL
+
+The tables live in `migrations/`, as plain SQL with comments that explain each choice. Each file runs once and is recorded in the `schema_migrations` table. To change a table, add a new file such as `007_add_x.sql`. Never edit one that has already run.
+
+To look inside the database:
+
+```bash
+psql sicklecare
+```
+
+| In psql                        | Shows                             |
+| ------------------------------ | --------------------------------- |
+| `\dt`                          | all tables                        |
+| `\d symptom_logs`              | a table's columns, rules, indexes |
+| `SELECT * FROM users LIMIT 5;` | some rows (end SQL with `;`)      |
+| `\x`                           | switch to one column per line     |
+| `\q`                           | quit                              |
+
+[TablePlus](https://tableplus.com) or [Postico](https://eggerapps.at/postico2/) give you the same in a window.
+
+## API overview
+
+All paths start with `/api/v1`. Most need `Authorization: Bearer <token>` from login.
+
+| Area                | Endpoints                                                                                                                                                        |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth                | `POST /auth/register`, `GET /auth/verify-email`, `POST /auth/login`, `POST /auth/forgot-password`, `POST /auth/reset-password`, `POST /auth/resend-verification` |
+| Account and profile | `GET /users/me`, `DELETE /users/me`, `GET/PATCH /profile`                                                                                                        |
+| Health information  | `GET/PUT /health-info`                                                                                                                                           |
+| Medical history     | `/admissions`, `/surgeries`, `/transfusions` (list, create, edit, delete)                                                                                        |
+| Symptoms and crises | `/symptoms`, `/crises` (list, create, edit, delete), `GET /crisis-risk`, `GET /crisis-risk/history`                                                              |
+| Reminders           | `/medications`, `/appointments` (list, create, edit, delete), `GET /medications/doses`, `PATCH /medications/doses/:id`                                           |
+| Donor network       | `GET/PUT/DELETE /donors/me`, `GET /donors/search`, `POST /donors/:id/requests`, `GET /donor-requests`, `PATCH /donor-requests/:id`                               |
+| AI and reports      | `POST /ai/symptom-summary`, `GET /reports/health-summary`                                                                                                        |
+| Offline sync        | `POST /sync`                                                                                                                                                     |
+
+Replies are `{ "data": ... }` on success and `{ "error": { "code": "...", "message": "..." } }` on failure.
+
+## How the crisis warning works
+
+Recent symptoms (last 48 hours), triggers, the local weather and any recent crisis each add points. The total gives a low, medium or high risk. A high risk returns self care steps, advises seeing a doctor if symptoms are severe, and emails the user's emergency contact (at most once a day). The rules are in `src/services/riskService.js`, separate from everything else so they can be tested on their own.
+
+## Team
+
+See [TASKS.md](TASKS.md) for who builds what, and the rules for working on the code.
