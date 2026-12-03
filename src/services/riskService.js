@@ -1,4 +1,4 @@
-// to be handled by:
+// to be handled by: Oladele Ogunyemi
 // The crisis warning rules. Kept apart from the controller, with no database calls, so every
 // rule can be tested on its own in test/riskService.test.js.
 //

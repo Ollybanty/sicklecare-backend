@@ -1,4 +1,4 @@
-// to be handled by:
+// to be handled by: Oladele Ogunyemi
 // Sends the reminder emails. Called every minute by src/jobs/reminderJob.js.
 //
 // Task: build sendDueReminders().

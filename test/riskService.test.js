@@ -1,4 +1,4 @@
-// to be handled by:
+// to be handled by: Oladele Ogunyemi
 // Tests for the crisis warning rules. Run with npm test.
 //
 // Task: once scoreRisk is built, replace the skipped test with real ones, e.g.

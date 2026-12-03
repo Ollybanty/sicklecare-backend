@@ -1,4 +1,4 @@
-// to be handled by:
+// to be handled by: Oladele Ogunyemi
 // Current weather for a city from OpenWeatherMap, used by the crisis warning.
 //
 // Task: build getCurrentWeather(city).
