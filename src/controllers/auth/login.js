@@ -1,4 +1,4 @@
-// to be handled by:
+// to be handled by: Oladele Ogunyemi
 import { notImplemented } from '../../utils/notImplemented.js';
 
 // POST /api/v1/auth/login

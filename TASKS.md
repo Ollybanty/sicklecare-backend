@@ -1,12 +1,12 @@
-# SickleCare Backend: Tasks
+# SickleCare Backend: How We're Splitting the Work
 
-The foundation is built. What's left is the features, split into **4 blocks**. Each block is a set of files that belong together, so one person can own it without stepping on the other's work.
+We built the shared foundation first. The features are split into **4 blocks**. Each block is a set of files that belong together, so we can each work on our own block without getting in each other's way.
 
-Every file you need to fill in already exists. It has a `// to be handled by:` line, the task, the rules and the tables it uses. Until it's built, the endpoint returns `501 NOT_IMPLEMENTED`.
+Every file still to be built already exists. It has a `// to be handled by:` line, the task, the rules and the tables it uses. Until it's built, the endpoint returns `501 NOT_IMPLEMENTED`.
 
 ---
 
-## What's already done (don't rebuild these)
+## The shared foundation (already built)
 
 | Part                                                       | Where                                                      |
 | ---------------------------------------------------------- | ---------------------------------------------------------- |
@@ -124,24 +124,26 @@ Every file you need to fill in already exists. It has a `// to be handled by:` l
 
 ---
 
-## Owners
+## Who's building what
 
-| Block                           | Owner |
-| ------------------------------- | ----- |
-| 1. Accounts and records         |       |
-| 2. Symptoms and crisis warning  |       |
-| 3. Medications and appointments |       |
-| 4. Donor network                |       |
+| Block                           | Built by               |
+| ------------------------------- | ---------------------- |
+| 1. Accounts and records         | Oladele Ogunyemi       |
+| 2. Symptoms and crisis warning  | Oladele Ogunyemi       |
+| 3. Medications and appointments | Oladele Ogunyemi       |
+| 4. Donor network                | Orji Onyinyechi Lilian |
+
+We agreed this split together. Block 1 is built first, because every other block needs a working login to test. The validation rules for any block can be written before then.
 
 ---
 
 ## Rules
 
-1. **One feature per branch**, from the latest `dev`, e.g. `feat/auth`. Open a PR into `dev`. Nobody merges their own PR.
-2. **Fill in the owner line** at the top of the file: `// to be handled by: <your name>`.
+1. **One feature per branch**, from the latest `dev`, e.g. `feat/auth`. Open a PR into `dev`. We review each other's PRs, and nobody merges their own.
+2. **Keep the `// to be handled by:` line** at the top of each file. It's filled in for every block.
 3. **Delete `return notImplemented(res);`** when you build an endpoint.
 4. **Always pass values as params**, never inside the SQL text: `query('SELECT * FROM crises WHERE id = $1 AND user_id = $2', [id, req.user.id])`. Building SQL with `${}` from user input is how SQL injection happens.
-5. **Owners only:** every query on a user's records has `AND user_id = $n` with `req.user.id`. Someone else's record is a 404, never a 403.
+5. **Each user sees only their own records:** every query on a user's records has `AND user_id = $n` with `req.user.id`. Someone else's record is a 404, never a 403.
 6. **Never return `password_hash`.** Name the columns you SELECT from `users`.
 7. **Several writes that belong together go in `withTransaction`**, e.g. a user and their profile.
 8. **Never edit a migration that has run.** Add a new numbered file instead. On your own laptop, `npm run db:reset` starts clean.

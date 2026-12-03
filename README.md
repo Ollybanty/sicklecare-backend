@@ -2,7 +2,7 @@
 
 A REST API that helps people living with Sickle Cell Disease keep their health records in one place, log symptoms, get an early warning before a possible crisis, get medication and appointment reminders, and find blood donors.
 
-Personal capstone project for the TechCrush Backend Development programme, by Oladele Ogunyemi and Orji Onyinyechi Lilian.
+Personal capstone project for the TechCrush Backend Development programme, built together by Oladele Ogunyemi and Orji Onyinyechi Lilian.
 
 > SickleCare supports self management and record keeping. It does not diagnose conditions or replace medical advice. In a crisis or emergency, contact a healthcare professional or go to a hospital.
 
@@ -127,4 +127,4 @@ Recent symptoms (last 48 hours), triggers, the local weather and any recent cris
 
 ## Team
 
-See [TASKS.md](TASKS.md) for who builds what, and the rules for working on the code.
+See [TASKS.md](TASKS.md) for how we split the work, and the rules we both follow.
