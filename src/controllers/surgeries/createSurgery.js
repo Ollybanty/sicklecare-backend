@@ -1,21 +1,18 @@
 // to be handled by: Oladele Ogunyemi
-import { notImplemented } from '../../utils/notImplemented.js';
+import { query } from '../../config/db.js';
+import { SURGERY_COLUMNS } from '../../services/medicalHistoryService.js';
+import { sendSuccess } from '../../utils/respond.js';
 
-// POST /api/v1/surgeries
-// Access: Patient or caregiver
-//
-// Task: Save a new surgery record for the user.
-//
-// Rules:
-//   - Body: procedure_name, hospital, surgery_date, notes. Required: procedure_name,
-//     surgery_date.
-//   - Add express-validator rules in src/validators/ and put them in the route before validate.
-//   - INSERT INTO surgeries (user_id, ...) VALUES ($1, ...) RETURNING *. user_id always comes
-//     from req.user.id, never from the body.
-//   - Return 201 with the new row.
-//
-// Tables: surgeries
-// Spec: proposal feature 4
+// POST /api/v1/surgeries  (Patient or caregiver)
+// Body: procedure_name, hospital, surgery_date, notes. Same pattern as createAdmission.js.
 export async function createSurgery(req, res) {
-  return notImplemented(res);
+  const b = req.body;
+  const { rows } = await query(
+    `INSERT INTO surgeries (user_id, procedure_name, hospital, surgery_date, notes)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING ${SURGERY_COLUMNS}`,
+    [req.user.id, b.procedure_name, b.hospital ?? null, b.surgery_date, b.notes ?? null],
+  );
+
+  sendSuccess(res, { status: 201, data: { surgery: rows[0] }, message: 'Surgery saved' });
 }

@@ -1,20 +1,25 @@
 // to be handled by: Oladele Ogunyemi
-import { notImplemented } from '../../utils/notImplemented.js';
+import { query } from '../../config/db.js';
+import { TRANSFUSION_COLUMNS } from '../../services/medicalHistoryService.js';
+import { sendSuccess } from '../../utils/respond.js';
 
-// POST /api/v1/transfusions
-// Access: Patient or caregiver
-//
-// Task: Save a new transfusion record for the user.
-//
-// Rules:
-//   - Body: transfused_on, hospital, units, reason, reactions. Required: transfused_on.
-//   - Add express-validator rules in src/validators/ and put them in the route before validate.
-//   - INSERT INTO transfusions (user_id, ...) VALUES ($1, ...) RETURNING *. user_id always comes
-//     from req.user.id, never from the body.
-//   - Return 201 with the new row.
-//
-// Tables: transfusions
-// Spec: proposal feature 8
+// POST /api/v1/transfusions  (Patient or caregiver)
+// Body: transfused_on, hospital, units, reason, reactions. Same pattern as createAdmission.js.
 export async function createTransfusion(req, res) {
-  return notImplemented(res);
+  const b = req.body;
+  const { rows } = await query(
+    `INSERT INTO transfusions (user_id, transfused_on, hospital, units, reason, reactions)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING ${TRANSFUSION_COLUMNS}`,
+    [
+      req.user.id,
+      b.transfused_on,
+      b.hospital ?? null,
+      b.units ?? 1,
+      b.reason ?? null,
+      b.reactions ?? null,
+    ],
+  );
+
+  sendSuccess(res, { status: 201, data: { transfusion: rows[0] }, message: 'Transfusion saved' });
 }

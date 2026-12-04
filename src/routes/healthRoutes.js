@@ -1,7 +1,12 @@
 import { Router } from 'express';
 import { requireAuth, requirePatient } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
-import { idParamRule } from '../validators/commonValidators.js';
+import { idParamRule, paginationRules } from '../validators/commonValidators.js';
+import {
+  admissionRules,
+  surgeryRules,
+  transfusionRules,
+} from '../validators/medicalHistoryValidators.js';
 import { updateHealthInfoRules } from '../validators/profileValidators.js';
 import { getHealthInfo } from '../controllers/healthInfo/getHealthInfo.js';
 import { updateHealthInfo } from '../controllers/healthInfo/updateHealthInfo.js';
@@ -33,48 +38,44 @@ router.put(
   updateHealthInfo,
 );
 
-router.get('/admissions', requireAuth, requirePatient, listAdmissions);
-router.post('/admissions', requireAuth, requirePatient, createAdmission);
+// Medical history: the same four routes for each table. true means the create rules.
+const patient = [requireAuth, requirePatient];
+
+router.get('/admissions', ...patient, paginationRules, validate, listAdmissions);
+router.post('/admissions', ...patient, admissionRules(true), validate, createAdmission);
 router.patch(
   '/admissions/:id',
-  requireAuth,
-  requirePatient,
+  ...patient,
   idParamRule,
+  admissionRules(false),
   validate,
   updateAdmission,
 );
-router.delete(
-  '/admissions/:id',
-  requireAuth,
-  requirePatient,
+router.delete('/admissions/:id', ...patient, idParamRule, validate, deleteAdmission);
+
+router.get('/surgeries', ...patient, paginationRules, validate, listSurgeries);
+router.post('/surgeries', ...patient, surgeryRules(true), validate, createSurgery);
+router.patch(
+  '/surgeries/:id',
+  ...patient,
   idParamRule,
+  surgeryRules(false),
   validate,
-  deleteAdmission,
+  updateSurgery,
 );
+router.delete('/surgeries/:id', ...patient, idParamRule, validate, deleteSurgery);
 
-router.get('/surgeries', requireAuth, requirePatient, listSurgeries);
-router.post('/surgeries', requireAuth, requirePatient, createSurgery);
-router.patch('/surgeries/:id', requireAuth, requirePatient, idParamRule, validate, updateSurgery);
-router.delete('/surgeries/:id', requireAuth, requirePatient, idParamRule, validate, deleteSurgery);
-
-router.get('/transfusions', requireAuth, requirePatient, listTransfusions);
-router.post('/transfusions', requireAuth, requirePatient, createTransfusion);
+router.get('/transfusions', ...patient, paginationRules, validate, listTransfusions);
+router.post('/transfusions', ...patient, transfusionRules(true), validate, createTransfusion);
 router.patch(
   '/transfusions/:id',
-  requireAuth,
-  requirePatient,
+  ...patient,
   idParamRule,
+  transfusionRules(false),
   validate,
   updateTransfusion,
 );
-router.delete(
-  '/transfusions/:id',
-  requireAuth,
-  requirePatient,
-  idParamRule,
-  validate,
-  deleteTransfusion,
-);
+router.delete('/transfusions/:id', ...patient, idParamRule, validate, deleteTransfusion);
 
 router.get('/reports/health-summary', requireAuth, requirePatient, getHealthSummary);
 
