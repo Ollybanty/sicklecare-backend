@@ -1,18 +1,15 @@
 // to be handled by: Oladele Ogunyemi
-import { notImplemented } from '../../utils/notImplemented.js';
+import { query } from '../../config/db.js';
+import { AppError } from '../../utils/AppError.js';
+import { sendSuccess } from '../../utils/respond.js';
 
-// DELETE /api/v1/transfusions/:id
-// Access: Patient or caregiver
-//
-// Task: Delete one of the user's transfusion records.
-//
-// Rules:
-//   - DELETE FROM transfusions WHERE id = $1 AND user_id = $2. rowCount 0 means 404
-//     TRANSFUSION_NOT_FOUND.
-//   - Return 200 with a message, e.g. { message: "Deleted" }.
-//
-// Tables: transfusions
-// Spec: proposal feature 8
+// DELETE /api/v1/transfusions/:id  (Patient or caregiver)
 export async function deleteTransfusion(req, res) {
-  return notImplemented(res);
+  const { rowCount } = await query('DELETE FROM transfusions WHERE id = $1 AND user_id = $2', [
+    req.params.id,
+    req.user.id,
+  ]);
+
+  if (rowCount === 0) throw new AppError(404, 'TRANSFUSION_NOT_FOUND', 'Transfusion not found');
+  sendSuccess(res, { message: 'Transfusion deleted' });
 }

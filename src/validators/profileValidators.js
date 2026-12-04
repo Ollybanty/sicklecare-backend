@@ -1,20 +1,6 @@
 import { body } from 'express-validator';
 import { BLOOD_GROUPS, GENOTYPES } from '../utils/constants.js';
-
-// Optional text. null clears it, and a blank string is saved as null.
-const optionalText = (field, max) =>
-  body(field)
-    .optional({ values: 'null' })
-    .isString()
-    .withMessage(`${field} must be text`)
-    .bail()
-    .trim()
-    .isLength({ max })
-    .withMessage(`${field} must be at most ${max} characters`)
-    .customSanitizer((value) => (value === '' ? null : value));
-
-// YYYY-MM-DD. isISO8601 strict below refuses dates that don't exist, like 2024-02-30.
-const isDateOnly = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+import { pastDateRule, textRule } from './commonValidators.js';
 
 export const updateProfileRules = [
   // full_name can change but can't be cleared: the column is NOT NULL
@@ -26,18 +12,7 @@ export const updateProfileRules = [
     .trim()
     .isLength({ min: 2, max: 100 })
     .withMessage('full_name must be 2 to 100 characters'),
-  body('date_of_birth')
-    .optional({ values: 'null' })
-    .isString()
-    .bail()
-    .custom(isDateOnly)
-    .withMessage('date_of_birth must be a date like 2001-05-14')
-    .bail()
-    .isISO8601({ strict: true })
-    .withMessage('date_of_birth is not a real date')
-    .bail()
-    .custom((value) => value <= new Date().toISOString().slice(0, 10))
-    .withMessage('date_of_birth cannot be in the future'),
+  pastDateRule('date_of_birth'),
   body('gender')
     .optional({ values: 'null' })
     .isIn(['male', 'female'])
@@ -49,11 +24,11 @@ export const updateProfileRules = [
     .trim()
     .matches(/^\+?[0-9 ]{7,20}$/)
     .withMessage('phone must be 7 to 20 digits, with an optional + at the start'),
-  optionalText('address', 200),
-  optionalText('city', 100),
-  optionalText('state', 100),
-  optionalText('emergency_contact_name', 100),
-  optionalText('emergency_contact_relation', 50),
+  textRule('address', 200),
+  textRule('city', 100),
+  textRule('state', 100),
+  textRule('emergency_contact_name', 100),
+  textRule('emergency_contact_relation', 50),
   // The crisis alert is emailed here, so it must be a real address
   body('emergency_contact_email')
     .optional({ values: 'null' })
@@ -109,5 +84,5 @@ export const updateHealthInfoRules = [
     .optional()
     .custom((value) => typeof value === 'boolean')
     .withMessage('on_hydroxyurea must be true or false'),
-  optionalText('notes', 1000),
+  textRule('notes', 1000),
 ];

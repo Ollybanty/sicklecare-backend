@@ -1,23 +1,20 @@
 // to be handled by: Oladele Ogunyemi
-import { notImplemented } from '../../utils/notImplemented.js';
+import { query } from '../../config/db.js';
+import { ADMISSION_COLUMNS } from '../../services/medicalHistoryService.js';
+import { sendSuccess } from '../../utils/respond.js';
 
-// POST /api/v1/admissions
-// Access: Patient or caregiver
-//
-// Task: Save a new admission record for the user.
-//
-// Rules:
-//   - Body: hospital, reason, admitted_on, discharged_on, notes. Required: hospital, reason,
-//     admitted_on.
-//   - Add express-validator rules in src/validators/ and put them in the route before validate.
-//   - INSERT INTO admissions (user_id, ...) VALUES ($1, ...) RETURNING *. user_id always comes
-//     from req.user.id, never from the body.
-//   - Return 201 with the new row.
-//   - discharged_on before admitted_on fails the CHECK in the table. Validate it first for a
-//     clearer message.
-//
-// Tables: admissions
-// Spec: proposal feature 4
+// POST /api/v1/admissions  (Patient or caregiver)
+// Body: hospital, reason, admitted_on (required), discharged_on, notes
 export async function createAdmission(req, res) {
-  return notImplemented(res);
+  const b = req.body;
+
+  // user_id comes from the token, never the body
+  const { rows } = await query(
+    `INSERT INTO admissions (user_id, hospital, reason, admitted_on, discharged_on, notes)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING ${ADMISSION_COLUMNS}`,
+    [req.user.id, b.hospital, b.reason, b.admitted_on, b.discharged_on ?? null, b.notes ?? null],
+  );
+
+  sendSuccess(res, { status: 201, data: { admission: rows[0] }, message: 'Admission saved' });
 }
