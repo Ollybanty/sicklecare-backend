@@ -9,7 +9,7 @@ import { notImplemented } from '../../utils/notImplemented.js';
 // Rules:
 //   - SELECT * FROM surgeries WHERE user_id = $1 ORDER BY surgery_date DESC.
 //   - Paginate with getPagination(req.query): LIMIT $2 OFFSET $3. Run a second query, SELECT
-//     COUNT(*), for the total, and return { data, pagination: paginationMeta(...) }.
+//     COUNT(*), for the total, then sendSuccess(res, { data, pagination: paginationMeta(...) }).
 //
 // Tables: surgeries
 // Spec: proposal feature 4

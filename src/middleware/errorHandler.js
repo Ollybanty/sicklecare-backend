@@ -1,7 +1,7 @@
 import { AppError } from '../utils/AppError.js';
+import { sendError } from '../utils/respond.js';
 
-// Postgres error codes we turn into a clear 4xx. Every pg error has err.code, a 5 character
-// code from the Postgres docs ("Appendix A. PostgreSQL Error Codes").
+// Postgres error codes we turn into a 4xx
 const PG = {
   UNIQUE: '23505', // a UNIQUE column or index already has this value
   FOREIGN_KEY: '23503', // e.g. user_id points to a user that doesn't exist
@@ -10,8 +10,7 @@ const PG = {
   INVALID_TEXT: '22P02', // text that can't become the column's type, e.g. a bad uuid
 };
 
-// Formats every error as { error: { code, message } }. Express 5 sends errors thrown in
-// async handlers here, so controllers need no try/catch.
+// Formats every error as { success: false, error: { code, message } }
 export function errorHandler(err, req, res, next) {
   // Invalid JSON body
   if (err.type === 'entity.parse.failed') {
@@ -28,8 +27,7 @@ export function errorHandler(err, req, res, next) {
     return sendError(res, err.status, err.code, err.message);
   }
 
-  // A rule in the database stopped the change. Validators should catch most of these first,
-  // so these are the safety net.
+  // Database rules the validators didn't catch
   switch (err.code) {
     case PG.UNIQUE: {
       // err.detail looks like: Key (lower(email))=(ade@x.com) already exists.
@@ -49,8 +47,4 @@ export function errorHandler(err, req, res, next) {
   // Anything else is a bug: log it and hide the details from the client
   console.error(err);
   return sendError(res, 500, 'INTERNAL_ERROR', 'Something went wrong on the server');
-}
-
-function sendError(res, status, code, message) {
-  return res.status(status).json({ error: { code, message } });
 }

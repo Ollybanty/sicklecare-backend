@@ -3,13 +3,15 @@ import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 
 // Login token. Clients send it as Authorization: Bearer <token>
+// Each token gets its own id (jti), so logout can block just that token
 export function signToken(user) {
   return jwt.sign({ sub: user.id, type: user.account_type }, env.jwtSecret, {
     expiresIn: env.jwtExpiresIn,
+    jwtid: crypto.randomUUID(),
   });
 }
 
-// Returns the token's payload, or throws if it's invalid or expired
+// Returns the payload, or throws if the token is invalid or expired
 export function verifyToken(token) {
   return jwt.verify(token, env.jwtSecret);
 }
@@ -19,9 +21,7 @@ export function randomToken() {
   return crypto.randomBytes(32).toString('hex');
 }
 
-// Only the hash is stored, so a leaked database can't be used to verify or reset anyone.
-// SHA 256 rather than bcrypt, so we can look the token up by its hash. That's safe because
-// the token is long and random, not a guessable password.
+// Only the hash is stored. SHA 256, not bcrypt, so we can look the token up by its hash.
 export function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }

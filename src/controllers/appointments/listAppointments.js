@@ -9,7 +9,7 @@ import { notImplemented } from '../../utils/notImplemented.js';
 // Rules:
 //   - SELECT * FROM appointments WHERE user_id = $1 ORDER BY scheduled_at.
 //   - Paginate with getPagination(req.query): LIMIT $2 OFFSET $3. Run a second query, SELECT
-//     COUNT(*), for the total, and return { data, pagination: paginationMeta(...) }.
+//     COUNT(*), for the total, then sendSuccess(res, { data, pagination: paginationMeta(...) }).
 //   - Optional ?upcoming=true for scheduled_at >= now(), soonest first.
 //
 // Tables: appointments

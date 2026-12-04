@@ -7,7 +7,7 @@ import { notImplemented } from '../../utils/notImplemented.js';
 // Task: Genotype, blood group, other conditions, allergies and baseline values.
 //
 // Rules:
-//   - SELECT * FROM health_info WHERE user_id = $1. No row yet: return { data: null }, not a 404,
+//   - SELECT * FROM health_info WHERE user_id = $1. No row yet: sendSuccess(res, { data: null }), not a 404,
 //     so the app can show an empty form.
 //
 // Tables: health_info

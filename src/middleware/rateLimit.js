@@ -1,4 +1,5 @@
 import rateLimit from 'express-rate-limit';
+import { sendError } from '../utils/respond.js';
 
 // Caps how many requests one IP (or user) can make, which slows down anyone guessing
 // passwords, and stops anyone using us to spam emails
@@ -10,12 +11,12 @@ function limiter(limit, minutes, extra = {}) {
     standardHeaders: 'draft-8', // tells the client when it can try again
     legacyHeaders: false,
     handler: (req, res) =>
-      res.status(429).json({
-        error: {
-          code: 'TOO_MANY_REQUESTS',
-          message: `Too many attempts. Try again in ${minutes} minutes`,
-        },
-      }),
+      sendError(
+        res,
+        429,
+        'TOO_MANY_REQUESTS',
+        `Too many attempts. Try again in ${minutes} minutes`,
+      ),
   });
 }
 

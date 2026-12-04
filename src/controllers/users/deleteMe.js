@@ -1,18 +1,18 @@
 // to be handled by: Oladele Ogunyemi
-import { notImplemented } from '../../utils/notImplemented.js';
+import bcrypt from 'bcryptjs';
+import { query } from '../../config/db.js';
+import { AppError } from '../../utils/AppError.js';
+import { sendSuccess } from '../../utils/respond.js';
 
-// DELETE /api/v1/users/me
-// Access: Logged in (any account type)
-//
-// Task: Delete the account and every record that belongs to it.
-//
-// Rules:
-//   - Body: password, to confirm. Wrong password: 401 INVALID_CREDENTIALS.
-//   - DELETE FROM users WHERE id = $1. Every other table has ON DELETE CASCADE, so all their
-//     health records go with it. Health data is sensitive, so this matters.
-//
-// Tables: users (and every table through CASCADE)
-// Spec: proposal section 10
+// DELETE /api/v1/users/me  (Logged in)
+// Body: password, to confirm. Deletes the account and everything that belongs to it.
 export async function deleteMe(req, res) {
-  return notImplemented(res);
+  const { rows } = await query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
+  if (!(await bcrypt.compare(req.body.password, rows[0].password_hash))) {
+    throw new AppError(401, 'INVALID_CREDENTIALS', 'Password is incorrect');
+  }
+
+  // ON DELETE CASCADE removes everything else that belongs to the user
+  await query('DELETE FROM users WHERE id = $1', [req.user.id]);
+  sendSuccess(res, { message: 'Your account and all your records have been deleted.' });
 }
