@@ -1,22 +1,26 @@
 // to be handled by: Oladele Ogunyemi
-import { notImplemented } from '../../utils/notImplemented.js';
+import { query } from '../../config/db.js';
+import { AppError } from '../../utils/AppError.js';
+import { buildSet } from '../../utils/sql.js';
+import { SYMPTOM_LOG_COLUMNS, SYMPTOM_LOG_FIELDS } from '../../services/trackingService.js';
+import { sendSuccess } from '../../utils/respond.js';
 
-// PATCH /api/v1/symptoms/:id
-// Access: Patient or caregiver
-//
-// Task: Edit one of the user's symptom log records. Only the fields sent change.
-//
-// Rules:
-//   - Build the SET list only from fields that were sent, with numbered params ($1, $2 ...).
-//     Never put body values into the SQL text itself.
-//   - UPDATE symptom_logs SET ... WHERE id = $n AND user_id = $m RETURNING *. updated_at is set
-//     by a trigger.
-//   - No fields sent: 400 NOTHING_TO_UPDATE.
-//   - Only the user's own rows: WHERE id = $1 AND user_id = $2 (req.user.id). No row: 404
-//     SYMPTOM_LOG_NOT_FOUND, never 403, so nobody learns another user's ids exist.
-//
-// Tables: symptom_logs
-// Spec: proposal feature 5
+// PATCH /api/v1/symptoms/:id  (Patient or caregiver)
+// Only the fields sent change
 export async function updateSymptomLog(req, res) {
-  return notImplemented(res);
+  const { setClause, values } = buildSet(SYMPTOM_LOG_FIELDS, req.body);
+  if (!setClause) {
+    throw new AppError(400, 'NOTHING_TO_UPDATE', 'Send at least one field to change');
+  }
+
+  values.push(req.params.id, req.user.id);
+  const { rows } = await query(
+    `UPDATE symptom_logs SET ${setClause}
+     WHERE id = $${values.length - 1} AND user_id = $${values.length}
+     RETURNING ${SYMPTOM_LOG_COLUMNS}`,
+    values,
+  );
+
+  if (!rows[0]) throw new AppError(404, 'SYMPTOM_LOG_NOT_FOUND', 'Symptom log not found');
+  sendSuccess(res, { data: { symptom_log: rows[0] }, message: 'Symptom log updated' });
 }
