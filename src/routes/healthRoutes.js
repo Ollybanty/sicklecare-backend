@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth, requirePatient } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { idParamRule } from '../validators/commonValidators.js';
+import { updateHealthInfoRules } from '../validators/profileValidators.js';
 import { getHealthInfo } from '../controllers/healthInfo/getHealthInfo.js';
 import { updateHealthInfo } from '../controllers/healthInfo/updateHealthInfo.js';
 import { listAdmissions } from '../controllers/admissions/listAdmissions.js';
@@ -23,7 +24,14 @@ import { getHealthSummary } from '../controllers/reports/getHealthSummary.js';
 const router = Router();
 
 router.get('/health-info', requireAuth, requirePatient, getHealthInfo);
-router.put('/health-info', requireAuth, requirePatient, updateHealthInfo);
+router.put(
+  '/health-info',
+  requireAuth,
+  requirePatient,
+  updateHealthInfoRules,
+  validate,
+  updateHealthInfo,
+);
 
 router.get('/admissions', requireAuth, requirePatient, listAdmissions);
 router.post('/admissions', requireAuth, requirePatient, createAdmission);
