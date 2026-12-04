@@ -1,6 +1,6 @@
 import { body } from 'express-validator';
 import { BLOOD_GROUPS, GENOTYPES } from '../utils/constants.js';
-import { pastDateRule, textRule } from './commonValidators.js';
+import { pastDateRule, textListRule, textRule } from './commonValidators.js';
 
 export const updateProfileRules = [
   // full_name can change but can't be cleared: the column is NOT NULL
@@ -47,21 +47,6 @@ export const updateProfileRules = [
     .withMessage('emergency_contact_phone must be 7 to 20 digits, with an optional + at the start'),
 ];
 
-// A list of short strings, like allergies
-const textList = (field) => [
-  body(field)
-    .optional({ values: 'null' })
-    .isArray({ max: 20 })
-    .withMessage(`${field} must be a list of at most 20 items`),
-  body(`${field}.*`)
-    .isString()
-    .withMessage(`Each item in ${field} must be text`)
-    .bail()
-    .trim()
-    .isLength({ min: 1, max: 100 })
-    .withMessage(`Each item in ${field} must be 1 to 100 characters`),
-];
-
 export const updateHealthInfoRules = [
   body('genotype')
     .optional({ values: 'null' })
@@ -71,8 +56,8 @@ export const updateHealthInfoRules = [
     .optional({ values: 'null' })
     .isIn(BLOOD_GROUPS)
     .withMessage(`blood_group must be one of: ${BLOOD_GROUPS.join(', ')}`),
-  ...textList('other_conditions'),
-  ...textList('allergies'),
+  ...textListRule('other_conditions', 'nullable'),
+  ...textListRule('allergies', 'nullable'),
   // Matches the database rule: more than 0 and less than 25 g/dL
   body('baseline_hb')
     .optional({ values: 'null' })

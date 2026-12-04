@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { requireAuth, requirePatient } from '../middleware/auth.js';
 import { aiSummaryLimiter, crisisRiskLimiter } from '../middleware/rateLimit.js';
 import { validate } from '../middleware/validate.js';
-import { idParamRule } from '../validators/commonValidators.js';
+import { dateRangeRules, idParamRule, paginationRules } from '../validators/commonValidators.js';
+import { crisisRules, symptomLogRules } from '../validators/trackingValidators.js';
 import { listSymptomLogs } from '../controllers/symptoms/listSymptomLogs.js';
 import { createSymptomLog } from '../controllers/symptoms/createSymptomLog.js';
 import { updateSymptomLog } from '../controllers/symptoms/updateSymptomLog.js';
@@ -20,22 +21,25 @@ import { syncEntries } from '../controllers/sync/syncEntries.js';
 // Add each endpoint's validator rules between the checks and the controller, then validate.
 const router = Router();
 
-router.get('/symptoms', requireAuth, requirePatient, listSymptomLogs);
-router.post('/symptoms', requireAuth, requirePatient, createSymptomLog);
-router.patch('/symptoms/:id', requireAuth, requirePatient, idParamRule, validate, updateSymptomLog);
-router.delete(
-  '/symptoms/:id',
-  requireAuth,
-  requirePatient,
-  idParamRule,
-  validate,
-  deleteSymptomLog,
-);
+// The same four routes for each table. true means the create rules.
+const patient = [requireAuth, requirePatient];
 
-router.get('/crises', requireAuth, requirePatient, listCrises);
-router.post('/crises', requireAuth, requirePatient, createCrisis);
-router.patch('/crises/:id', requireAuth, requirePatient, idParamRule, validate, updateCrisis);
-router.delete('/crises/:id', requireAuth, requirePatient, idParamRule, validate, deleteCrisis);
+router.get('/symptoms', ...patient, paginationRules, dateRangeRules, validate, listSymptomLogs);
+router.post('/symptoms', ...patient, symptomLogRules(true), validate, createSymptomLog);
+router.patch(
+  '/symptoms/:id',
+  ...patient,
+  idParamRule,
+  symptomLogRules(false),
+  validate,
+  updateSymptomLog,
+);
+router.delete('/symptoms/:id', ...patient, idParamRule, validate, deleteSymptomLog);
+
+router.get('/crises', ...patient, paginationRules, validate, listCrises);
+router.post('/crises', ...patient, crisisRules(true), validate, createCrisis);
+router.patch('/crises/:id', ...patient, idParamRule, crisisRules(false), validate, updateCrisis);
+router.delete('/crises/:id', ...patient, idParamRule, validate, deleteCrisis);
 
 router.get('/crisis-risk', requireAuth, requirePatient, crisisRiskLimiter, getCrisisRisk);
 router.get('/crisis-risk/history', requireAuth, requirePatient, listRiskChecks);

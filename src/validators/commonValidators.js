@@ -57,3 +57,89 @@ export function pastDateRule(field, mode = 'nullable') {
       .withMessage(`${field} cannot be in the future`)
   );
 }
+
+// Allows for a phone clock that runs a little fast
+const CLOCK_SLACK_MS = 5 * 60 * 1000;
+
+// A time with a timezone, like 2026-12-04T08:30:00+01:00 or ...Z, not in the future
+export function pastTimeRule(field, mode = 'nullable') {
+  return presence(body(field), field, mode)
+    .isString()
+    .withMessage(`${field} must be a time like 2026-12-04T08:30:00+01:00`)
+    .bail()
+    .isISO8601({ strict: true, strictSeparator: true })
+    .withMessage(`${field} must be a time like 2026-12-04T08:30:00+01:00`)
+    .bail()
+    .matches(/T.*(Z|[+-]\d{2}:?\d{2})$/)
+    .withMessage(`${field} must include a timezone, like +01:00 or Z`)
+    .bail()
+    .custom((value) => Date.parse(value) <= Date.now() + CLOCK_SLACK_MS)
+    .withMessage(`${field} cannot be in the future`);
+}
+
+// A number from min to max. whole: true for integer columns. "6" becomes 6.
+export function numberRule(field, { min, max, whole = false }, mode = 'nullable') {
+  const chain = presence(body(field), field, mode);
+  return whole
+    ? chain
+        .isInt({ min, max })
+        .withMessage(`${field} must be a whole number from ${min} to ${max}`)
+        .toInt()
+    : chain
+        .isFloat({ min, max })
+        .withMessage(`${field} must be a number from ${min} to ${max}`)
+        .toFloat();
+}
+
+// A real true or false, not the text "true"
+export function booleanRule(field, mode = 'optional') {
+  return presence(body(field), field, mode)
+    .custom((value) => typeof value === 'boolean')
+    .withMessage(`${field} must be true or false`);
+}
+
+// A list of short strings, trimmed, with repeats dropped
+export function textListRule(field, mode = 'optional', { maxItems = 20, maxLength = 100 } = {}) {
+  return [
+    presence(body(field), field, mode)
+      .isArray({ max: maxItems })
+      .withMessage(`${field} must be a list of at most ${maxItems} items`)
+      .bail()
+      .customSanitizer((list) => [
+        ...new Set(list.map((item) => (typeof item === 'string' ? item.trim() : item))),
+      ]),
+    body(`${field}.*`)
+      .isString()
+      .withMessage(`Each item in ${field} must be text`)
+      .bail()
+      .isLength({ min: 1, max: maxLength })
+      .withMessage(`Each item in ${field} must be 1 to ${maxLength} characters`),
+  ];
+}
+
+// Optional ?from= and ?to= dates. from can't be after to.
+export const dateRangeRules = [
+  query('from')
+    .optional()
+    .custom((value) => typeof value === 'string')
+    .withMessage('from must be a single date')
+    .bail()
+    .matches(/^\d{4}-\d{2}-\d{2}$/)
+    .withMessage('from must be a date like 2026-12-01')
+    .bail()
+    .isISO8601({ strict: true })
+    .withMessage('from is not a real date'),
+  query('to')
+    .optional()
+    .custom((value) => typeof value === 'string')
+    .withMessage('to must be a single date')
+    .bail()
+    .matches(/^\d{4}-\d{2}-\d{2}$/)
+    .withMessage('to must be a date like 2026-12-31')
+    .bail()
+    .isISO8601({ strict: true })
+    .withMessage('to is not a real date')
+    .bail()
+    .custom((value, { req }) => !req.query.from || req.query.from <= value)
+    .withMessage('from cannot be after to'),
+];

@@ -1,23 +1,22 @@
 // to be handled by: Oladele Ogunyemi
-import { notImplemented } from '../../utils/notImplemented.js';
+import { query } from '../../config/db.js';
+import { SYMPTOM_LOG_COLUMNS, SYMPTOM_LOG_FIELDS } from '../../services/trackingService.js';
+import { buildInsert } from '../../utils/sql.js';
+import { sendSuccess } from '../../utils/respond.js';
 
-// POST /api/v1/symptoms
-// Access: Patient or caregiver
-//
-// Task: Save a new symptom log record for the user.
-//
-// Rules:
-//   - Body: logged_at, pain_level, pain_locations, temperature_c, fatigue_level, water_intake_ml,
-//     sleep_hours, high_stress, had_trauma, mosquito_bites, notes. Required: pain_level.
-//   - Add express-validator rules in src/validators/ and put them in the route before validate.
-//   - INSERT INTO symptom_logs (user_id, ...) VALUES ($1, ...) RETURNING *. user_id always comes
-//     from req.user.id, never from the body.
-//   - Return 201 with the new row.
-//   - logged_at defaults to now() in the table. It may be sent for a past time, but not in the
-//     future.
-//
-// Tables: symptom_logs
-// Spec: proposal feature 5
+// POST /api/v1/symptoms  (Patient or caregiver)
+// Body: pain_level (required), logged_at, pain_locations, temperature_c, fatigue_level,
+// water_intake_ml, sleep_hours, high_stress, had_trauma, mosquito_bites, notes
 export async function createSymptomLog(req, res) {
-  return notImplemented(res);
+  // Fields not sent get the table's DEFAULT. user_id is $1, so the rest start at $2.
+  const { columns, placeholders, values } = buildInsert(SYMPTOM_LOG_FIELDS, req.body, 2);
+
+  const { rows } = await query(
+    `INSERT INTO symptom_logs (user_id, ${columns})
+     VALUES ($1, ${placeholders})
+     RETURNING ${SYMPTOM_LOG_COLUMNS}`,
+    [req.user.id, ...values],
+  );
+
+  sendSuccess(res, { status: 201, data: { symptom_log: rows[0] }, message: 'Symptoms logged' });
 }

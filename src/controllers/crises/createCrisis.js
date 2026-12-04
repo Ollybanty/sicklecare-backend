@@ -1,21 +1,20 @@
 // to be handled by: Oladele Ogunyemi
-import { notImplemented } from '../../utils/notImplemented.js';
+import { query } from '../../config/db.js';
+import { CRISIS_COLUMNS, CRISIS_FIELDS } from '../../services/trackingService.js';
+import { buildInsert } from '../../utils/sql.js';
+import { sendSuccess } from '../../utils/respond.js';
 
-// POST /api/v1/crises
-// Access: Patient or caregiver
-//
-// Task: Save a new crisis record for the user.
-//
-// Rules:
-//   - Body: started_at, ended_at, severity, triggers, treatment, hospital_care, notes. Required:
-//     started_at, severity.
-//   - Add express-validator rules in src/validators/ and put them in the route before validate.
-//   - INSERT INTO crises (user_id, ...) VALUES ($1, ...) RETURNING *. user_id always comes from
-//     req.user.id, never from the body.
-//   - Return 201 with the new row.
-//
-// Tables: crises
-// Spec: proposal feature 7
+// POST /api/v1/crises  (Patient or caregiver)
+// Body: started_at and severity (required), ended_at, triggers, treatment, hospital_care, notes
 export async function createCrisis(req, res) {
-  return notImplemented(res);
+  const { columns, placeholders, values } = buildInsert(CRISIS_FIELDS, req.body, 2);
+
+  const { rows } = await query(
+    `INSERT INTO crises (user_id, ${columns})
+     VALUES ($1, ${placeholders})
+     RETURNING ${CRISIS_COLUMNS}`,
+    [req.user.id, ...values],
+  );
+
+  sendSuccess(res, { status: 201, data: { crisis: rows[0] }, message: 'Crisis saved' });
 }
