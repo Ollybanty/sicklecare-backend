@@ -1,17 +1,16 @@
 // to be handled by: Oladele Ogunyemi
-import { notImplemented } from '../../utils/notImplemented.js';
+import { query } from '../../config/db.js';
+import { PROFILE_COLUMNS } from '../../services/profileService.js';
+import { sendSuccess } from '../../utils/respond.js';
 
-// GET /api/v1/profile
-// Access: Logged in (any account type)
-//
-// Task: The user's biodata and emergency contact.
-//
-// Rules:
-//   - SELECT * FROM profiles WHERE user_id = $1. The row is created at register, so it always
-//     exists.
-//
-// Tables: profiles
-// Spec: proposal feature 2
+// GET /api/v1/profile  (Logged in, any account type)
+// The user's biodata and emergency contact.
+// For a caregiver account, these are the details of the person they care for.
 export async function getProfile(req, res) {
-  return notImplemented(res);
+  const { rows } = await query(`SELECT ${PROFILE_COLUMNS} FROM profiles WHERE user_id = $1`, [
+    req.user.id,
+  ]);
+
+  // register always creates the profile row
+  sendSuccess(res, { data: { profile: rows[0] } });
 }

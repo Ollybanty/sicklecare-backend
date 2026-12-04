@@ -1,22 +1,24 @@
 // to be handled by: Oladele Ogunyemi
-import { notImplemented } from '../../utils/notImplemented.js';
+import { query } from '../../config/db.js';
+import { AppError } from '../../utils/AppError.js';
+import { buildSet } from '../../utils/sql.js';
+import { EDITABLE_PROFILE_FIELDS, PROFILE_COLUMNS } from '../../services/profileService.js';
+import { sendSuccess } from '../../utils/respond.js';
 
-// PATCH /api/v1/profile
-// Access: Logged in (any account type)
-//
-// Task: Edit biodata and the emergency contact. Only the fields sent change.
-//
-// Rules:
-//   - Fields: full_name, date_of_birth, gender, phone, address, city, state,
-//     emergency_contact_name, emergency_contact_relation, emergency_contact_email,
-//     emergency_contact_phone.
-//   - city matters: the crisis warning uses it for the weather. emergency_contact_email must be a
-//     valid email: the crisis alert goes there.
-//   - Build the SET list from the fields sent, with numbered params. UPDATE profiles ... WHERE
-//     user_id = $n RETURNING *.
-//
-// Tables: profiles
-// Spec: proposal feature 2
+// PATCH /api/v1/profile  (Logged in, any account type)
+// Body: any of EDITABLE_PROFILE_FIELDS. Only the fields sent change, and null clears one.
 export async function updateProfile(req, res) {
-  return notImplemented(res);
+  const { setClause, values } = buildSet(EDITABLE_PROFILE_FIELDS, req.body);
+  if (!setClause) {
+    throw new AppError(400, 'NOTHING_TO_UPDATE', 'Send at least one field to change');
+  }
+
+  values.push(req.user.id);
+  const { rows } = await query(
+    `UPDATE profiles SET ${setClause} WHERE user_id = $${values.length}
+     RETURNING ${PROFILE_COLUMNS}`,
+    values,
+  );
+
+  sendSuccess(res, { data: { profile: rows[0] }, message: 'Profile updated' });
 }
