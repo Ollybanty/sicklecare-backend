@@ -6,6 +6,7 @@ import healthRoutes from './healthRoutes.js';
 import trackingRoutes from './trackingRoutes.js';
 import reminderRoutes from './reminderRoutes.js';
 import donorRoutes from './donorRoutes.js';
+import { sendError, sendSuccess } from '../utils/respond.js';
 
 const router = Router();
 
@@ -17,9 +18,10 @@ router.get('/health', async (req, res) => {
   } catch {
     database = 'unreachable';
   }
-  res.status(database === 'connected' ? 200 : 503).json({
-    data: { status: 'ok', database, time: new Date().toISOString() },
-  });
+  if (database !== 'connected') {
+    return sendError(res, 503, 'DATABASE_UNREACHABLE', 'The server cannot reach the database');
+  }
+  sendSuccess(res, { data: { status: 'ok', database, time: new Date().toISOString() } });
 });
 
 // Each file sets its full paths (e.g. /auth/login), so they're all mounted at the root

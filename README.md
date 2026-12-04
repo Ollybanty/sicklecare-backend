@@ -107,19 +107,26 @@ psql sicklecare
 
 All paths start with `/api/v1`. Most need `Authorization: Bearer <token>` from login.
 
-| Area                | Endpoints                                                                                                                                                        |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Auth                | `POST /auth/register`, `GET /auth/verify-email`, `POST /auth/login`, `POST /auth/forgot-password`, `POST /auth/reset-password`, `POST /auth/resend-verification` |
-| Account and profile | `GET /users/me`, `DELETE /users/me`, `GET/PATCH /profile`                                                                                                        |
-| Health information  | `GET/PUT /health-info`                                                                                                                                           |
-| Medical history     | `/admissions`, `/surgeries`, `/transfusions` (list, create, edit, delete)                                                                                        |
-| Symptoms and crises | `/symptoms`, `/crises` (list, create, edit, delete), `GET /crisis-risk`, `GET /crisis-risk/history`                                                              |
-| Reminders           | `/medications`, `/appointments` (list, create, edit, delete), `GET /medications/doses`, `PATCH /medications/doses/:id`                                           |
-| Donor network       | `GET/PUT/DELETE /donors/me`, `GET /donors/search`, `POST /donors/:id/requests`, `GET /donor-requests`, `PATCH /donor-requests/:id`                               |
-| AI and reports      | `POST /ai/symptom-summary`, `GET /reports/health-summary`                                                                                                        |
-| Offline sync        | `POST /sync`                                                                                                                                                     |
+| Area                | Endpoints                                                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth                | `POST /auth/register`, `GET /auth/verify-email`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/forgot-password`, `POST /auth/reset-password`, `POST /auth/resend-verification` |
+| Account and profile | `GET /users/me`, `DELETE /users/me`, `GET/PATCH /profile`                                                                                                                             |
+| Health information  | `GET/PUT /health-info`                                                                                                                                                                |
+| Medical history     | `/admissions`, `/surgeries`, `/transfusions` (list, create, edit, delete)                                                                                                             |
+| Symptoms and crises | `/symptoms`, `/crises` (list, create, edit, delete), `GET /crisis-risk`, `GET /crisis-risk/history`                                                                                   |
+| Reminders           | `/medications`, `/appointments` (list, create, edit, delete), `GET /medications/doses`, `PATCH /medications/doses/:id`                                                                |
+| Donor network       | `GET/PUT/DELETE /donors/me`, `GET /donors/search`, `POST /donors/:id/requests`, `GET /donor-requests`, `PATCH /donor-requests/:id`                                                    |
+| AI and reports      | `POST /ai/symptom-summary`, `GET /reports/health-summary`                                                                                                                             |
+| Offline sync        | `POST /sync`                                                                                                                                                                          |
 
-Replies are `{ "data": ... }` on success and `{ "error": { "code": "...", "message": "..." } }` on failure.
+Every reply starts with `success`:
+
+```json
+{ "success": true, "data": { ... }, "message": "..." }
+{ "success": false, "error": { "code": "...", "message": "..." } }
+```
+
+`data` is `null` when there is nothing to return, and `message` only appears when it has something useful to say. Lists also have `pagination`, and validation errors have `error.details` with one entry per field.
 
 ## How the crisis warning works
 

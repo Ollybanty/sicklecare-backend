@@ -25,7 +25,10 @@ function run(err) {
 test('an AppError keeps its status, code and message', () => {
   const res = run(new AppError(404, 'CRISIS_NOT_FOUND', 'Crisis not found'));
   assert.equal(res.statusCode, 404);
-  assert.deepEqual(res.body, { error: { code: 'CRISIS_NOT_FOUND', message: 'Crisis not found' } });
+  assert.deepEqual(res.body, {
+    success: false,
+    error: { code: 'CRISIS_NOT_FOUND', message: 'Crisis not found' },
+  });
 });
 
 test('a duplicate email from Postgres becomes 409 and names the field', () => {

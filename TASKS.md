@@ -36,6 +36,7 @@ Every file still to be built already exists. It has a `// to be handled by:` lin
 | `src/controllers/auth/verifyEmail.js`               | `GET /auth/verify-email`         |
 | `src/controllers/auth/resendVerification.js`        | `POST /auth/resend-verification` |
 | `src/controllers/auth/login.js`                     | `POST /auth/login`               |
+| `src/controllers/auth/logout.js`                    | `POST /auth/logout`              |
 | `src/controllers/auth/forgotPassword.js`            | `POST /auth/forgot-password`     |
 | `src/controllers/auth/resetPassword.js`             | `POST /auth/reset-password`      |
 | `src/controllers/users/getMe.js`                    | `GET /users/me`                  |
@@ -147,7 +148,7 @@ We agreed this split together. Block 1 is built first, because every other block
 6. **Never return `password_hash`.** Name the columns you SELECT from `users`.
 7. **Several writes that belong together go in `withTransaction`**, e.g. a user and their profile.
 8. **Never edit a migration that has run.** Add a new numbered file instead. On your own laptop, `npm run db:reset` starts clean.
-9. **Responses:** success is `{ data }` (plus `message` when useful, and `pagination` for lists). Errors: `throw new AppError(status, 'CODE', 'Message')`. No try/catch needed (Express 5).
+9. **Replies:** use `sendSuccess(res, { data, message, pagination, status })` from `src/utils/respond.js`, which sends `{ success: true, data, message? }`. For errors, `throw new AppError(status, 'CODE', 'Message')`, and the error handler sends `{ success: false, error: { code, message } }`. No try/catch needed (Express 5).
 10. **Use the constants:** `RULES.RISK_WINDOW_HOURS`, `BLOOD_GROUPS` and so on, never typed numbers or lists.
 11. **Format before you push:** `npm run format`.
 12. **Never commit `.env`.**

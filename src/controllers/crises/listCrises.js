@@ -9,7 +9,7 @@ import { notImplemented } from '../../utils/notImplemented.js';
 // Rules:
 //   - SELECT * FROM crises WHERE user_id = $1 ORDER BY started_at DESC.
 //   - Paginate with getPagination(req.query): LIMIT $2 OFFSET $3. Run a second query, SELECT
-//     COUNT(*), for the total, and return { data, pagination: paginationMeta(...) }.
+//     COUNT(*), for the total, then sendSuccess(res, { data, pagination: paginationMeta(...) }).
 //
 // Tables: crises
 // Spec: proposal feature 7

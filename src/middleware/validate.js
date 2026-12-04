@@ -1,4 +1,5 @@
 import { validationResult } from 'express-validator';
+import { sendError } from '../utils/respond.js';
 
 // Use after express-validator rules: returns 400 VALIDATION_ERROR listing every failed rule
 export function validate(req, res, next) {
@@ -6,7 +7,5 @@ export function validate(req, res, next) {
   if (result.isEmpty()) return next();
 
   const details = result.array().map((e) => ({ field: e.path, message: e.msg }));
-  return res.status(400).json({
-    error: { code: 'VALIDATION_ERROR', message: details[0].message, details },
-  });
+  return sendError(res, 400, 'VALIDATION_ERROR', details[0].message, details);
 }
