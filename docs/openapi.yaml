@@ -1,0 +1,2187 @@
+openapi: 3.0.3
+info:
+  title: SickleCare API
+  version: 1.0.0
+  description: |
+    REST API for SickleCare, a health companion for people living with Sickle Cell Disease,
+    their caregivers, and voluntary blood donors.
+
+    **Authentication:** most routes need a token. Get one from `POST /auth/login`, then click
+    **Authorize** and paste it (without "Bearer"). Tokens last 7 days, and `POST /auth/logout`
+    ends one early.
+
+    **Account types:** `patient` and `caregiver` can keep health records. `donor` accounts only
+    join the blood donor network, so health routes answer them with 403 `FORBIDDEN`.
+
+    **Responses:** success is `{ success: true, data }`, plus `message` when useful and
+    `pagination` on lists. Errors are always `{ success: false, error: { code, message } }`,
+    and validation errors also list every problem in `details`.
+
+    **Dates and times:** dates are `YYYY-MM-DD`. Times need a timezone, like
+    `2026-12-04T08:30:00+01:00` or `...Z`, and come back in UTC. Day boundaries (today,
+    `?from`, `?to`) are Lagos time.
+
+    SickleCare supports self-management and record keeping. It does not diagnose conditions
+    or replace medical advice.
+
+    When you build an endpoint, add it to this file in the same PR.
+
+servers:
+  - url: /api/v1
+    description: This server
+
+tags:
+  - name: Health
+  - name: Auth
+    description: Sign up, email verification, login and password reset
+  - name: Account
+    description: The logged in account and its biodata
+  - name: Health info
+    description: Genotype, blood group and other health details (patients and caregivers)
+  - name: Medical history
+    description: Hospital admissions, surgeries and blood transfusions (patients and caregivers)
+  - name: Symptoms and crises
+    description: The daily symptom log and crisis episodes (patients and caregivers)
+  - name: Crisis warning
+    description: Crisis risk from recent symptoms and the weather (patients and caregivers)
+  - name: AI and reports
+    description: The AI symptom summary and the health report (patients and caregivers)
+  - name: Offline sync
+    description: Saving entries made while offline (patients and caregivers)
+  - name: Medications
+    description: Medications, their daily doses and dose reminders (patients and caregivers)
+  - name: Appointments
+    description: Clinic appointments and their reminder emails (patients and caregivers)
+
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Check the server and database are up
+      security: []
+      responses:
+        '200':
+          description: Everything is up
+          content:
+            application/json:
+              example:
+                success: true
+                data: { status: ok, database: connected, time: '2026-12-05T12:17:12.037Z' }
+        '503':
+          description: The server is up but can't reach the database
+          content:
+            application/json:
+              example:
+                success: false
+                error: { code: DATABASE_UNREACHABLE, message: The server cannot reach the database }
+
+  # ---------- Auth ----------
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Create an account
+      description: |
+        Sends an email with a link to verify the address. The account can't log in until it's
+        verified. Limited to 10 attempts per 15 minutes per IP.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, full_name]
+              properties:
+                email: { type: string, format: email, example: amaka@example.com }
+                password:
+                  type: string
+                  description: 8 to 72 characters, with at least one letter and one number
+                  example: Sickle123
+                full_name: { type: string, minLength: 2, maxLength: 100, example: Amaka Obi }
+                account_type:
+                  type: string
+                  enum: [patient, caregiver, donor]
+                  default: patient
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  user:
+                    id: 5d58bd96-49b2-4e57-a8f2-463aab00a9a6
+                    email: amaka@example.com
+                    account_type: patient
+                    is_verified: false
+                    created_at: '2026-12-05T12:17:12.106Z'
+                    full_name: Amaka Obi
+                message: Account created. Check your email for a link to verify it.
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409':
+          description: The email already has an account
+          content:
+            application/json:
+              example:
+                success: false
+                error: { code: DUPLICATE_VALUE, message: This email is already in use }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/verify-email:
+    get:
+      tags: [Auth]
+      summary: Verify an email address (the link in the email)
+      description: |
+        Opened from the link in the verification email, so it answers with a small HTML page,
+        not JSON. Each link works once and lasts 24 hours.
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          description: The 64 character token from the email link
+          schema:
+            {
+              type: string,
+              example: 9f2c4b1e0d3a6f8e7c5b4a3928170615f4e3d2c1b0a99887766554433221100f,
+            }
+      responses:
+        '200':
+          description: Verified. An HTML page says the user can now log in.
+          content:
+            text/html:
+              schema: { type: string }
+        '400':
+          description: The link is invalid, used or expired. An HTML page explains.
+          content:
+            text/html:
+              schema: { type: string }
+
+  /auth/resend-verification:
+    post:
+      tags: [Auth]
+      summary: Send a new verification link
+      description: |
+        Always gives the same reply, so it never reveals which emails have accounts. Older links
+        stop working. Limited to 5 per 15 minutes per IP.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailOnly' }
+      responses:
+        '200':
+          description: Same reply whether or not the email has an account
+          content:
+            application/json:
+              example:
+                success: true
+                data: null
+                message: If that email has an account that still needs verifying, a new link is on its way.
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in and get a token
+      description: Limited to 10 attempts per 15 minutes per IP.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: amaka@example.com }
+                password: { type: string, example: Sickle123 }
+      responses:
+        '200':
+          description: Logged in
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  user:
+                    id: 5d58bd96-49b2-4e57-a8f2-463aab00a9a6
+                    email: amaka@example.com
+                    account_type: patient
+                    is_verified: true
+                    created_at: '2026-12-05T12:17:12.106Z'
+                    full_name: Amaka Obi
+                message: Logged in
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401':
+          description: Wrong email or password (the same reply for both)
+          content:
+            application/json:
+              example:
+                success: false
+                error: { code: INVALID_CREDENTIALS, message: Email or password is incorrect }
+        '403':
+          description: The email isn't verified yet, or the account is disabled
+          content:
+            application/json:
+              examples:
+                notVerified:
+                  value:
+                    success: false
+                    error:
+                      code: EMAIL_NOT_VERIFIED
+                      message: Verify your email first. Check your inbox, or ask for a new link.
+                disabled:
+                  value:
+                    success: false
+                    error: { code: ACCOUNT_DISABLED, message: This account has been disabled }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out (ends this token)
+      description: Only the token sent with this request stops working. Other devices stay logged in.
+      responses:
+        '200':
+          description: Logged out
+          content:
+            application/json:
+              example: { success: true, data: null, message: Logged out }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Email a password reset token
+      description: |
+        Always gives the same reply, so it never reveals which emails have accounts. The token
+        lasts 30 minutes and only the newest one works. Limited to 5 per 15 minutes per IP.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailOnly' }
+      responses:
+        '200':
+          description: Same reply whether or not the email has an account
+          content:
+            application/json:
+              example:
+                success: true
+                data: null
+                message: If that email has an account, a reset token is on its way.
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Choose a new password with the emailed token
+      description: |
+        Logs the account out everywhere, since every token issued before the change stops
+        working. Limited to 10 per 15 minutes per IP.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string, description: The 64 character token from the email }
+                password:
+                  type: string
+                  description: 8 to 72 characters, with at least one letter and one number
+                  example: NewPass123
+      responses:
+        '200':
+          description: Password changed
+          content:
+            application/json:
+              example:
+                success: true
+                data: null
+                message: Password changed. Log in with your new password.
+        '400':
+          description: The token is wrong, used or expired, or the new password breaks a rule
+          content:
+            application/json:
+              example:
+                success: false
+                error:
+                  code: INVALID_OR_EXPIRED_TOKEN
+                  message: This reset token has expired or was already used. Ask for a new one.
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  # ---------- Account ----------
+
+  /users/me:
+    get:
+      tags: [Account]
+      summary: The logged in account
+      description: Any account type. The full biodata is at `GET /profile`.
+      responses:
+        '200':
+          description: The account
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  user:
+                    id: 5d58bd96-49b2-4e57-a8f2-463aab00a9a6
+                    email: amaka@example.com
+                    account_type: patient
+                    is_verified: true
+                    created_at: '2026-12-05T12:17:12.106Z'
+                    full_name: Amaka Obi
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    delete:
+      tags: [Account]
+      summary: Delete the account and every record in it
+      description: Can't be undone. The password is asked for again to confirm.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, example: Sickle123 }
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              example:
+                success: true
+                data: null
+                message: Your account and all your records have been deleted.
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401':
+          description: Wrong password, or not logged in
+          content:
+            application/json:
+              example:
+                success: false
+                error: { code: INVALID_CREDENTIALS, message: Password is incorrect }
+
+  /profile:
+    get:
+      tags: [Account]
+      summary: The biodata and emergency contact
+      description: Any account type. Fields not filled in yet are null.
+      responses:
+        '200':
+          description: The profile
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      profile: { $ref: '#/components/schemas/Profile' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    patch:
+      tags: [Account]
+      summary: Change some profile fields
+      description: |
+        Send only the fields to change. null clears a field (except full_name). The crisis
+        warning emails `emergency_contact_email` when the risk is high, and uses `city` for
+        the weather.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProfileUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  profile:
+                    full_name: Amaka Obi
+                    date_of_birth: '1998-04-12'
+                    gender: female
+                    phone: +234 801 234 5678
+                    address: 12 Allen Avenue
+                    city: Lagos
+                    state: Lagos
+                    emergency_contact_name: Ngozi Obi
+                    emergency_contact_relation: Mother
+                    emergency_contact_email: ngozi@example.com
+                    emergency_contact_phone: +234 802 345 6789
+                    created_at: '2026-12-05T12:17:12.106Z'
+                    updated_at: '2026-12-05T12:17:12.785Z'
+                message: Profile updated
+        '400': { $ref: '#/components/responses/ValidationOrNothingToUpdate' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  # ---------- Health info ----------
+
+  /health-info:
+    get:
+      tags: [Health info]
+      summary: The health details
+      description: "`health_info` is null until it's saved for the first time."
+      responses:
+        '200':
+          description: The health details, or null
+          content:
+            application/json:
+              examples:
+                saved:
+                  value:
+                    success: true
+                    data:
+                      health_info:
+                        genotype: SS
+                        blood_group: O+
+                        other_conditions: [Asthma]
+                        allergies: [Penicillin]
+                        baseline_hb: 7.8
+                        on_hydroxyurea: true
+                        notes: Folic acid daily
+                        created_at: '2026-12-05T12:17:12.793Z'
+                        updated_at: '2026-12-05T12:17:12.793Z'
+                notSavedYet:
+                  value: { success: true, data: { health_info: null } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Health info]
+      summary: Save the health details
+      description: |
+        Creates them the first time and replaces them after that. Send every field each time:
+        a field left out goes back to empty (lists to [], on_hydroxyurea to false).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HealthInfoInput' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      health_info: { $ref: '#/components/schemas/HealthInfo' }
+                  message: { type: string, example: Health information saved }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ---------- Medical history ----------
+
+  /admissions:
+    get:
+      tags: [Medical history]
+      summary: List hospital admissions
+      description: Newest first, by admission date.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of admissions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      admissions:
+                        type: array
+                        items: { $ref: '#/components/schemas/Admission' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Medical history]
+      summary: Add a hospital admission
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/AdmissionInput'
+                - required: [hospital, reason, admitted_on]
+      responses:
+        '201':
+          description: Saved
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  admission:
+                    id: c0944ddb-2d0d-483c-b383-159374e17342
+                    hospital: LUTH
+                    reason: Vaso-occlusive crisis
+                    admitted_on: '2026-10-02'
+                    discharged_on: '2026-10-06'
+                    notes: IV fluids and pain relief
+                    created_at: '2026-12-05T12:17:12.798Z'
+                    updated_at: '2026-12-05T12:17:12.798Z'
+                message: Admission saved
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admissions/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Medical history]
+      summary: Change an admission
+      description: Send only the fields to change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdmissionInput' }
+      responses:
+        '200':
+          description: Updated, with the whole admission
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      admission: { $ref: '#/components/schemas/Admission' }
+                  message: { type: string, example: Admission updated }
+        '400':
+          description: |
+            A field breaks a rule, nothing was sent (`NOTHING_TO_UPDATE`), or the change would
+            put discharged_on before admitted_on (`INVALID_DATES`)
+          content:
+            application/json:
+              example:
+                success: false
+                error: { code: INVALID_DATES, message: discharged_on cannot be before admitted_on }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/AdmissionNotFound' }
+    delete:
+      tags: [Medical history]
+      summary: Delete an admission
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              example: { success: true, data: null, message: Admission deleted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/AdmissionNotFound' }
+
+  /surgeries:
+    get:
+      tags: [Medical history]
+      summary: List surgeries
+      description: Newest first, by surgery date.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of surgeries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      surgeries:
+                        type: array
+                        items: { $ref: '#/components/schemas/Surgery' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Medical history]
+      summary: Add a surgery
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/SurgeryInput'
+                - required: [procedure_name, surgery_date]
+      responses:
+        '201':
+          description: Saved
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  surgery:
+                    id: bf77e37b-81d5-4f1b-8905-78c209317b98
+                    procedure_name: Cholecystectomy
+                    hospital: LASUTH
+                    surgery_date: '2025-03-15'
+                    notes: Gallstones
+                    created_at: '2026-12-05T12:17:12.847Z'
+                    updated_at: '2026-12-05T12:17:12.847Z'
+                message: Surgery saved
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /surgeries/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Medical history]
+      summary: Change a surgery
+      description: Send only the fields to change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SurgeryInput' }
+      responses:
+        '200':
+          description: Updated, with the whole surgery
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      surgery: { $ref: '#/components/schemas/Surgery' }
+                  message: { type: string, example: Surgery updated }
+        '400': { $ref: '#/components/responses/ValidationOrNothingToUpdate' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/SurgeryNotFound' }
+    delete:
+      tags: [Medical history]
+      summary: Delete a surgery
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              example: { success: true, data: null, message: Surgery deleted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/SurgeryNotFound' }
+
+  /transfusions:
+    get:
+      tags: [Medical history]
+      summary: List blood transfusions
+      description: Newest first, by transfusion date.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of transfusions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      transfusions:
+                        type: array
+                        items: { $ref: '#/components/schemas/Transfusion' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Medical history]
+      summary: Add a blood transfusion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/TransfusionInput'
+                - required: [transfused_on]
+      responses:
+        '201':
+          description: Saved
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  transfusion:
+                    id: 09548a8c-0128-4211-b5bd-1a5550b3be08
+                    transfused_on: '2026-10-03'
+                    hospital: LUTH
+                    units: 2
+                    reason: Hb dropped to 5.1
+                    reactions: null
+                    created_at: '2026-12-05T12:17:12.883Z'
+                    updated_at: '2026-12-05T12:17:12.883Z'
+                message: Transfusion saved
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /transfusions/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Medical history]
+      summary: Change a transfusion
+      description: Send only the fields to change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransfusionInput' }
+      responses:
+        '200':
+          description: Updated, with the whole transfusion
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      transfusion: { $ref: '#/components/schemas/Transfusion' }
+                  message: { type: string, example: Transfusion updated }
+        '400': { $ref: '#/components/responses/ValidationOrNothingToUpdate' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/TransfusionNotFound' }
+    delete:
+      tags: [Medical history]
+      summary: Delete a transfusion
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              example: { success: true, data: null, message: Transfusion deleted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/TransfusionNotFound' }
+
+  # ---------- Symptoms and crises ----------
+
+  /symptoms:
+    get:
+      tags: [Symptoms and crises]
+      summary: List symptom logs
+      description: Newest first. `from` and `to` are whole days in Lagos time, and both are optional.
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date, example: '2026-11-01' }
+        - name: to
+          in: query
+          schema: { type: string, format: date, example: '2026-11-30' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of symptom logs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      symptom_logs:
+                        type: array
+                        items: { $ref: '#/components/schemas/SymptomLog' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Symptoms and crises]
+      summary: Log symptoms
+      description: Only `pain_level` is required. `logged_at` defaults to now.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/SymptomLogInput'
+                - required: [pain_level]
+      responses:
+        '201':
+          description: Saved
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  symptom_log:
+                    id: ada91d59-8dd4-4da9-8ff5-c12a004f6910
+                    logged_at: '2026-12-05T09:17:12.000Z'
+                    pain_level: 6
+                    pain_locations: [lower back, knees]
+                    temperature_c: 37.4
+                    fatigue_level: 6
+                    water_intake_ml: 1400
+                    sleep_hours: 6.5
+                    high_stress: true
+                    had_trauma: false
+                    mosquito_bites: false
+                    notes: Cold weather
+                    created_at: '2026-12-05T12:17:12.893Z'
+                    updated_at: '2026-12-05T12:17:12.893Z'
+                message: Symptoms logged
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /symptoms/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Symptoms and crises]
+      summary: Change a symptom log
+      description: Send only the fields to change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SymptomLogInput' }
+      responses:
+        '200':
+          description: Updated, with the whole log
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      symptom_log: { $ref: '#/components/schemas/SymptomLog' }
+                  message: { type: string, example: Symptom log updated }
+        '400': { $ref: '#/components/responses/ValidationOrNothingToUpdate' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/SymptomLogNotFound' }
+    delete:
+      tags: [Symptoms and crises]
+      summary: Delete a symptom log
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              example: { success: true, data: null, message: Symptom log deleted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/SymptomLogNotFound' }
+
+  /crises:
+    get:
+      tags: [Symptoms and crises]
+      summary: List crisis episodes
+      description: Newest first, by start time.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of crises
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      crises:
+                        type: array
+                        items: { $ref: '#/components/schemas/Crisis' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Symptoms and crises]
+      summary: Record a crisis
+      description: Leave `ended_at` out (or null) while the crisis is still going on.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/CrisisInput'
+                - required: [started_at, severity]
+      responses:
+        '201':
+          description: Saved
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  crisis:
+                    id: 90bf41f3-3053-4cf1-8e7b-d39ed1315388
+                    started_at: '2026-12-04T06:17:12.000Z'
+                    ended_at: '2026-12-05T06:17:12.000Z'
+                    severity: moderate
+                    triggers: [cold weather, dehydration]
+                    treatment: Paracetamol and fluids
+                    hospital_care: false
+                    notes: null
+                    created_at: '2026-12-05T12:17:12.907Z'
+                    updated_at: '2026-12-05T12:17:12.907Z'
+                message: Crisis saved
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /crises/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Symptoms and crises]
+      summary: Change a crisis
+      description: Send only the fields to change, for example `ended_at` once it's over.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CrisisInput' }
+      responses:
+        '200':
+          description: Updated, with the whole crisis
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      crisis: { $ref: '#/components/schemas/Crisis' }
+                  message: { type: string, example: Crisis updated }
+        '400':
+          description: |
+            A field breaks a rule, nothing was sent (`NOTHING_TO_UPDATE`), or the change would
+            put ended_at before started_at (`INVALID_TIMES`)
+          content:
+            application/json:
+              example:
+                success: false
+                error: { code: INVALID_TIMES, message: ended_at cannot be before started_at }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/CrisisNotFound' }
+    delete:
+      tags: [Symptoms and crises]
+      summary: Delete a crisis
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              example: { success: true, data: null, message: Crisis deleted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/CrisisNotFound' }
+
+  # ---------- Crisis warning ----------
+
+  /crisis-risk:
+    get:
+      tags: [Crisis warning]
+      summary: Check the crisis risk now
+      description: |
+        Adds up points from recent logs, the weather in the profile's city and any recent
+        crisis, and gives a level of low (0 to 2), medium (3 to 5) or high (6 or more).
+
+        | Factor | Counts when | Points |
+        |---|---|---|
+        | Severe pain | pain 7 or more, last 48 hours | 3 |
+        | Moderate pain | pain 4 to 6, last 48 hours | 1 |
+        | Fever | 38°C or more, last 48 hours | 3 |
+        | Severe fatigue | fatigue 7 or more, last 48 hours | 1 |
+        | Low water | a log under 1500 ml, last 48 hours | 1 |
+        | High stress, trauma, mosquito bites | ticked in the last 14 days | 1 each |
+        | Extreme weather | under 18°C or over 35°C | 1 |
+        | Recent crisis | started in the last 21 days | 2 |
+
+        On a high risk the emergency contact is emailed, at most once every 24 hours.
+        `contact_alert_note` says what happened. Every check is saved. If the weather service
+        is down, or the profile has no city, `weather` is null and the check still works.
+        Limited to 30 checks an hour per user.
+      responses:
+        '200':
+          description: The risk now
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  risk:
+                    id: c4f93f0b-e286-45b2-8ca3-bc7f2ad1349f
+                    checked_at: '2026-12-05T12:17:13.408Z'
+                    level: high
+                    score: 7
+                    factors:
+                      - { factor: severe_pain, label: Severe pain (7 or more out of 10), points: 3 }
+                      - { factor: fever, label: Fever (38°C or above), points: 3 }
+                      - { factor: high_stress, label: High stress, points: 1 }
+                    advice:
+                      - Drink plenty of water through the day
+                      - Rest and avoid heavy activity
+                      - Keep warm and avoid sudden cold
+                      - Take your prescribed pain relief
+                      - If the pain is severe or you have a fever, go to the hospital now
+                    weather:
+                      city: Lagos
+                      temperature_c: 31.2
+                      feels_like_c: 35.4
+                      humidity: 62
+                      description: scattered clouds
+                    contact_alerted: true
+                    contact_alert_note: Your emergency contact has been emailed.
+                    disclaimer: SickleCare supports self-management and record keeping. It does not diagnose conditions or replace medical advice. In a crisis or emergency, contact a healthcare professional or go to a hospital.
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /crisis-risk/history:
+    get:
+      tags: [Crisis warning]
+      summary: Past risk checks
+      description: Newest first.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of past checks
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  risk_checks:
+                    - id: c4f93f0b-e286-45b2-8ca3-bc7f2ad1349f
+                      score: 7
+                      level: high
+                      factors:
+                        - {
+                            factor: severe_pain,
+                            label: Severe pain (7 or more out of 10),
+                            points: 3,
+                          }
+                        - { factor: fever, label: Fever (38°C or above), points: 3 }
+                        - { factor: high_stress, label: High stress, points: 1 }
+                      weather:
+                        {
+                          city: Lagos,
+                          temperature_c: 31.2,
+                          feels_like_c: 35.4,
+                          humidity: 62,
+                          description: scattered clouds,
+                        }
+                      contact_alerted: true
+                      created_at: '2026-12-05T12:17:13.408Z'
+                pagination: { page: 1, limit: 20, total: 1, pages: 1 }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ---------- AI and reports ----------
+
+  /ai/symptom-summary:
+    post:
+      tags: [AI and reports]
+      summary: AI summary of recent symptoms
+      description: |
+        A plain language summary to show a doctor, with patterns and general self care tips.
+        Only symptom and crisis details are sent to the AI, never the name, contact details,
+        notes or treatment. Nothing is saved. Takes a few seconds. Limited to 10 an hour per user.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                days:
+                  type: integer
+                  minimum: 7
+                  maximum: 30
+                  default: 14
+                  description: How many days back to look. At most the 120 newest logs are used.
+      responses:
+        '200':
+          description: The summary
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  ai_summary:
+                    summary: Over the past two weeks you had mostly mild pain, but on 27 November pain rose to 8 and you had a fever of 38.4 °C. A moderate crisis began that day and lasted two days, linked to cold weather and low water intake. If pain of 7 or more or a fever of 38 °C happens again, contact your doctor or go to a hospital.
+                    patterns:
+                      - Pain spiked to 8 with fever on 27 Nov
+                      - Water intake dropped below 1500 ml on 25 and 26 Nov
+                    tips:
+                      - Drink plenty of water throughout the day
+                      - Keep warm and avoid sudden cold
+                    period: { from: '2026-11-21', to: '2026-12-05' }
+                    logs_used: 7
+                    crises_used: 1
+                    disclaimer: SickleCare supports self-management and record keeping. It does not diagnose conditions or replace medical advice. In a crisis or emergency, contact a healthcare professional or go to a hospital.
+        '400':
+          description: '`days` is outside 7 to 30, or there are no symptom logs in that window'
+          content:
+            application/json:
+              example:
+                success: false
+                error:
+                  code: NO_SYMPTOM_LOGS
+                  message: There are no symptom logs in the last 14 days. Log some symptoms first.
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503':
+          description: The AI isn't set up (`AI_NOT_CONFIGURED`), is over its limit (`AI_LIMIT_REACHED`), or failed (`AI_UNAVAILABLE`)
+          content:
+            application/json:
+              example:
+                success: false
+                error:
+                  {
+                    code: AI_UNAVAILABLE,
+                    message: "The AI couldn't answer right now. Try again soon",
+                  }
+
+  /reports/health-summary:
+    get:
+      tags: [AI and reports]
+      summary: Health report to show a doctor
+      description: |
+        Everything in one reply: profile, health info, the 10 most recent admissions, surgeries
+        and transfusions with totals, crisis stats (all time and the last 90 days), and symptom
+        averages for the last 14 days with weekly figures for the last 8 weeks.
+      responses:
+        '200':
+          description: The report
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  report:
+                    generated_at: '2026-12-05T12:17:15.191Z'
+                    disclaimer: SickleCare supports self-management and record keeping. It does not diagnose conditions or replace medical advice. In a crisis or emergency, contact a healthcare professional or go to a hospital.
+                    profile:
+                      {
+                        full_name: Amaka Obi,
+                        date_of_birth: '1998-04-12',
+                        gender: female,
+                        city: Lagos,
+                        '...': '(every profile field)',
+                      }
+                    health_info:
+                      {
+                        genotype: SS,
+                        blood_group: O+,
+                        baseline_hb: 7.8,
+                        on_hydroxyurea: true,
+                        '...': '(every health info field)',
+                      }
+                    admissions: { total: 1, recent: ['(admissions, newest first)'] }
+                    surgeries: { total: 1, recent: ['(surgeries, newest first)'] }
+                    transfusions:
+                      { total: 1, total_units: 2, recent: ['(transfusions, newest first)'] }
+                    crises:
+                      total: 1
+                      last_90_days: 1
+                      severe: 0
+                      needed_hospital_care: 0
+                      last_crisis_at: '2026-12-04T06:17:12.000Z'
+                    recent_symptoms:
+                      days: 14
+                      entries: 2
+                      avg_pain: 6.5
+                      max_pain: 8
+                      avg_temperature_c: 38
+                      max_temperature_c: 38.5
+                      avg_water_intake_ml: 1400
+                      weekly:
+                        - { week_start: '2026-11-30', entries: 2, avg_pain: 6.5, max_pain: 8 }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ---------- Offline sync ----------
+
+  /sync:
+    post:
+      tags: [Offline sync]
+      summary: Save entries made while offline
+      description: |
+        Send symptom logs and crises saved on the device, at most 200 entries at once. Each
+        entry needs a `client_id` UUID made by the app, plus the same fields as `POST /symptoms`
+        or `POST /crises`. `logged_at` is required for symptoms here.
+
+        Sending the same entries again is safe: they come back as `already_saved` with the same
+        ids. One bad entry doesn't block the rest. `errors` says which entry failed and why.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                symptoms:
+                  type: array
+                  items:
+                    allOf:
+                      - $ref: '#/components/schemas/SymptomLogInput'
+                      - type: object
+                        required: [client_id, logged_at, pain_level]
+                        properties:
+                          client_id: { type: string, format: uuid }
+                crises:
+                  type: array
+                  items:
+                    allOf:
+                      - $ref: '#/components/schemas/CrisisInput'
+                      - type: object
+                        required: [client_id, started_at, severity]
+                        properties:
+                          client_id: { type: string, format: uuid }
+            example:
+              symptoms:
+                - client_id: e9a49259-5eeb-47d1-b439-4a8a93d21cb6
+                  logged_at: '2026-12-04T20:15:00+01:00'
+                  pain_level: 4
+                  water_intake_ml: 1200
+                - client_id: 36204b31-566f-4637-8044-0a94c94c8122
+                  pain_level: 2
+              crises: []
+      responses:
+        '200':
+          description: What was saved, what was already there, and what failed
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  saved: 1
+                  already_saved: 0
+                  failed: 1
+                  entries:
+                    - list: symptoms
+                      index: 0
+                      client_id: e9a49259-5eeb-47d1-b439-4a8a93d21cb6
+                      id: 1493672c-2f6c-4908-b838-ee808b0bc2e1
+                      status: saved
+                  errors:
+                    - list: symptoms
+                      index: 1
+                      client_id: 36204b31-566f-4637-8044-0a94c94c8122
+                      field: logged_at
+                      message: logged_at is required
+        '400':
+          description: '`symptoms` or `crises` is not a list, or there are more than 200 entries'
+          content:
+            application/json:
+              example:
+                success: false
+                error:
+                  code: VALIDATION_ERROR
+                  message: Send at most 200 entries at once
+                  details: [{ field: '', message: Send at most 200 entries at once }]
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ---------- Medications ----------
+
+  /medications:
+    get:
+      tags: [Medications]
+      summary: List medications
+      description: Newest first. `?active=true` shows only medications switched on and not past their end date.
+      parameters:
+        - name: active
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of medications
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      medications:
+                        type: array
+                        items: { $ref: '#/components/schemas/Medication' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Medications]
+      summary: Add a medication
+      description: |
+        `times` are the times of day to take it, in Lagos time. A reminder email goes out at
+        each one while the medication is active. `start_date` defaults to today.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/MedicationInput'
+                - required: [name, dose, times]
+      responses:
+        '201':
+          description: Saved
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  medication:
+                    id: 3d1c8a5e-7f2b-4c61-9a0e-5b8d2f4e6a17
+                    name: Folic acid
+                    dose: 5 mg
+                    times: ['08:00', '20:00']
+                    start_date: '2026-12-05'
+                    end_date: null
+                    is_active: true
+                    notes: With food
+                    created_at: '2026-12-05T12:30:00.000Z'
+                    updated_at: '2026-12-05T12:30:00.000Z'
+                message: Medication saved
+        '400':
+          description: A field breaks a rule, or end_date is before start_date (`INVALID_DATES`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                success: false
+                error:
+                  code: VALIDATION_ERROR
+                  message: Each time must be on the 24 hour clock, like 08:00 or 20:30
+                  details:
+                    [
+                      {
+                        field: times,
+                        message: 'Each time must be on the 24 hour clock, like 08:00 or 20:30',
+                      },
+                    ]
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /medications/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Medications]
+      summary: Change a medication
+      description: |
+        Send only the fields to change. New times apply from the next dose. To stop a
+        medication but keep its dose history, set `is_active` to false instead of deleting it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MedicationInput' }
+      responses:
+        '200':
+          description: Updated, with the whole medication
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      medication: { $ref: '#/components/schemas/Medication' }
+                  message: { type: string, example: Medication updated }
+        '400':
+          description: A field breaks a rule, nothing was sent (`NOTHING_TO_UPDATE`), or end_date would be before start_date (`INVALID_DATES`)
+          content:
+            application/json:
+              example:
+                success: false
+                error: { code: INVALID_DATES, message: end_date cannot be before start_date }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/MedicationNotFound' }
+    delete:
+      tags: [Medications]
+      summary: Delete a medication and its dose history
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              example: { success: true, data: null, message: Medication deleted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/MedicationNotFound' }
+
+  /medications/doses:
+    get:
+      tags: [Medications]
+      summary: Doses due on a day
+      description: |
+        Earliest first, with whether each was taken. A dose appears once it falls due, since
+        the reminder job creates it then, so later doses today aren't listed yet.
+      parameters:
+        - name: date
+          in: query
+          description: A day in Lagos. Defaults to today.
+          schema: { type: string, format: date, example: '2026-12-05' }
+      responses:
+        '200':
+          description: The doses
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  doses:
+                    - id: 97965177-785a-43b5-9564-be48f681ac2c
+                      medication_id: 3d1c8a5e-7f2b-4c61-9a0e-5b8d2f4e6a17
+                      name: Folic acid
+                      dose: 5 mg
+                      scheduled_for: '2026-12-05T07:00:00.000Z'
+                      reminder_sent_at: '2026-12-05T07:00:00.412Z'
+                      taken_at: null
+                      taken: false
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /medications/doses/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Medications]
+      summary: Mark a dose as taken, or undo it
+      description: Marking it taken twice keeps the first time.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [taken]
+              properties:
+                taken: { type: boolean, example: true }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  dose:
+                    id: 97965177-785a-43b5-9564-be48f681ac2c
+                    medication_id: 3d1c8a5e-7f2b-4c61-9a0e-5b8d2f4e6a17
+                    name: Folic acid
+                    dose: 5 mg
+                    scheduled_for: '2026-12-05T07:00:00.000Z'
+                    reminder_sent_at: '2026-12-05T07:00:00.412Z'
+                    taken_at: '2026-12-05T07:04:12.118Z'
+                    taken: true
+                message: Dose marked as taken
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: No dose with this id belongs to this user
+          content:
+            application/json:
+              example: { success: false, error: { code: DOSE_NOT_FOUND, message: Dose not found } }
+
+  # ---------- Appointments ----------
+
+  /appointments:
+    get:
+      tags: [Appointments]
+      summary: List appointments
+      description: |
+        `?upcoming=true` gives the ones still to come, soonest first. `?upcoming=false` gives
+        past ones, most recent first. Left out, all of them, latest first.
+      parameters:
+        - name: upcoming
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of appointments
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      appointments:
+                        type: array
+                        items: { $ref: '#/components/schemas/Appointment' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Appointments]
+      summary: Add an appointment
+      description: |
+        A reminder email goes out 24 hours before, or within a minute if the appointment is
+        sooner than that. `reminder_sent_at` shows when it went.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/AppointmentInput'
+                - required: [title, scheduled_at]
+      responses:
+        '201':
+          description: Saved
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  appointment:
+                    id: 6a2f9c1d-3b4e-4d5f-8a7b-9c0d1e2f3a4b
+                    title: Haematology review
+                    location: LUTH
+                    scheduled_at: '2026-12-09T09:30:00.000Z'
+                    notes: Bring blood results
+                    reminder_sent_at: null
+                    created_at: '2026-12-05T12:30:00.000Z'
+                    updated_at: '2026-12-05T12:30:00.000Z'
+                message: Appointment saved
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /appointments/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Appointments]
+      summary: Change an appointment
+      description: Send only the fields to change. A new `scheduled_at` gets its own reminder.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppointmentInput' }
+      responses:
+        '200':
+          description: Updated, with the whole appointment
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      appointment: { $ref: '#/components/schemas/Appointment' }
+                  message: { type: string, example: Appointment updated }
+        '400': { $ref: '#/components/responses/ValidationOrNothingToUpdate' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/AppointmentNotFound' }
+    delete:
+      tags: [Appointments]
+      summary: Delete an appointment
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              example: { success: true, data: null, message: Appointment deleted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/AppointmentNotFound' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  schemas:
+    EmailOnly:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email, example: amaka@example.com }
+
+    Pagination:
+      type: object
+      properties:
+        page: { type: integer, example: 1 }
+        limit: { type: integer, example: 20 }
+        total: { type: integer, example: 1 }
+        pages: { type: integer, example: 1 }
+
+    Error:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field: { type: string }
+                  message: { type: string }
+
+    Profile:
+      type: object
+      properties:
+        full_name: { type: string, example: Amaka Obi }
+        date_of_birth: { type: string, format: date, nullable: true, example: '1998-04-12' }
+        gender: { type: string, enum: [male, female], nullable: true }
+        phone: { type: string, nullable: true, example: +234 801 234 5678 }
+        address: { type: string, nullable: true }
+        city: { type: string, nullable: true, example: Lagos }
+        state: { type: string, nullable: true, example: Lagos }
+        emergency_contact_name: { type: string, nullable: true, example: Ngozi Obi }
+        emergency_contact_relation: { type: string, nullable: true, example: Mother }
+        emergency_contact_email: { type: string, format: email, nullable: true }
+        emergency_contact_phone: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    ProfileUpdate:
+      type: object
+      properties:
+        full_name:
+          { type: string, minLength: 2, maxLength: 100, description: Can change but not be cleared }
+        date_of_birth:
+          { type: string, format: date, nullable: true, description: Not in the future }
+        gender: { type: string, enum: [male, female], nullable: true }
+        phone:
+          {
+            type: string,
+            nullable: true,
+            description: 7 to 20 digits,
+            with an optional + at the start,
+          }
+        address: { type: string, maxLength: 200, nullable: true }
+        city:
+          {
+            type: string,
+            maxLength: 100,
+            nullable: true,
+            description: Used for the weather in the crisis warning,
+          }
+        state: { type: string, maxLength: 100, nullable: true }
+        emergency_contact_name: { type: string, maxLength: 100, nullable: true }
+        emergency_contact_relation: { type: string, maxLength: 50, nullable: true }
+        emergency_contact_email:
+          {
+            type: string,
+            format: email,
+            nullable: true,
+            description: Emailed when the crisis risk is high,
+          }
+        emergency_contact_phone:
+          {
+            type: string,
+            nullable: true,
+            description: 7 to 20 digits,
+            with an optional + at the start,
+          }
+      example:
+        city: Lagos
+        emergency_contact_name: Ngozi Obi
+        emergency_contact_email: ngozi@example.com
+
+    HealthInfo:
+      type: object
+      properties:
+        genotype: { type: string, nullable: true, example: SS }
+        blood_group: { type: string, nullable: true, example: O+ }
+        other_conditions: { type: array, items: { type: string }, example: [Asthma] }
+        allergies: { type: array, items: { type: string }, example: [Penicillin] }
+        baseline_hb: { type: number, nullable: true, example: 7.8 }
+        on_hydroxyurea: { type: boolean, example: true }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    HealthInfoInput:
+      type: object
+      properties:
+        genotype:
+          { type: string, enum: [SS, SC, SBeta0, SBetaPlus, SD, AS, AA, Other], nullable: true }
+        blood_group: { type: string, enum: [A+, A-, B+, B-, AB+, AB-, O+, O-], nullable: true }
+        other_conditions:
+          { type: array, maxItems: 20, items: { type: string, maxLength: 100 }, nullable: true }
+        allergies:
+          { type: array, maxItems: 20, items: { type: string, maxLength: 100 }, nullable: true }
+        baseline_hb:
+          { type: number, description: g/dL, more than 0 and less than 25, nullable: true }
+        on_hydroxyurea: { type: boolean }
+        notes: { type: string, maxLength: 1000, nullable: true }
+      example:
+        genotype: SS
+        blood_group: O+
+        other_conditions: [Asthma]
+        allergies: [Penicillin]
+        baseline_hb: 7.8
+        on_hydroxyurea: true
+        notes: Folic acid daily
+
+    Admission:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        hospital: { type: string, example: LUTH }
+        reason: { type: string, example: Vaso-occlusive crisis }
+        admitted_on: { type: string, format: date, example: '2026-10-02' }
+        discharged_on: { type: string, format: date, nullable: true, example: '2026-10-06' }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    AdmissionInput:
+      type: object
+      properties:
+        hospital: { type: string, maxLength: 150 }
+        reason: { type: string, maxLength: 300 }
+        admitted_on: { type: string, format: date, description: Not in the future }
+        discharged_on:
+          {
+            type: string,
+            format: date,
+            nullable: true,
+            description: null while still in hospital. Not before admitted_on.,
+          }
+        notes: { type: string, maxLength: 1000, nullable: true }
+      example:
+        hospital: LUTH
+        reason: Vaso-occlusive crisis
+        admitted_on: '2026-10-02'
+        discharged_on: '2026-10-06'
+        notes: IV fluids and pain relief
+
+    Surgery:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        procedure_name: { type: string, example: Cholecystectomy }
+        hospital: { type: string, nullable: true, example: LASUTH }
+        surgery_date: { type: string, format: date, example: '2025-03-15' }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    SurgeryInput:
+      type: object
+      properties:
+        procedure_name: { type: string, maxLength: 150 }
+        hospital: { type: string, maxLength: 150, nullable: true }
+        surgery_date: { type: string, format: date, description: Not in the future }
+        notes: { type: string, maxLength: 1000, nullable: true }
+      example:
+        procedure_name: Cholecystectomy
+        hospital: LASUTH
+        surgery_date: '2025-03-15'
+        notes: Gallstones
+
+    Transfusion:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        transfused_on: { type: string, format: date, example: '2026-10-03' }
+        hospital: { type: string, nullable: true, example: LUTH }
+        units: { type: integer, example: 2 }
+        reason: { type: string, nullable: true }
+        reactions: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    TransfusionInput:
+      type: object
+      properties:
+        transfused_on: { type: string, format: date, description: Not in the future }
+        hospital: { type: string, maxLength: 150, nullable: true }
+        units: { type: integer, minimum: 1, maximum: 20, default: 1, description: Can't be cleared }
+        reason: { type: string, maxLength: 300, nullable: true }
+        reactions: { type: string, maxLength: 500, nullable: true }
+      example:
+        transfused_on: '2026-10-03'
+        hospital: LUTH
+        units: 2
+        reason: Hb dropped to 5.1
+
+    SymptomLog:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        logged_at: { type: string, format: date-time }
+        pain_level: { type: integer, example: 6 }
+        pain_locations: { type: array, items: { type: string }, example: [lower back, knees] }
+        temperature_c: { type: number, nullable: true, example: 37.4 }
+        fatigue_level: { type: integer, nullable: true, example: 6 }
+        water_intake_ml: { type: integer, nullable: true, example: 1400 }
+        sleep_hours: { type: number, nullable: true, example: 6.5 }
+        high_stress: { type: boolean }
+        had_trauma: { type: boolean }
+        mosquito_bites: { type: boolean }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    SymptomLogInput:
+      type: object
+      properties:
+        logged_at:
+          {
+            type: string,
+            format: date-time,
+            description: With a timezone. Not in the future. Defaults to now.,
+          }
+        pain_level: { type: integer, minimum: 0, maximum: 10 }
+        pain_locations: { type: array, maxItems: 20, items: { type: string, maxLength: 100 } }
+        temperature_c: { type: number, minimum: 30, maximum: 45, nullable: true }
+        fatigue_level: { type: integer, minimum: 0, maximum: 10, nullable: true }
+        water_intake_ml: { type: integer, minimum: 0, maximum: 10000, nullable: true }
+        sleep_hours: { type: number, minimum: 0, maximum: 24, nullable: true }
+        high_stress: { type: boolean }
+        had_trauma: { type: boolean }
+        mosquito_bites: { type: boolean }
+        notes: { type: string, maxLength: 1000, nullable: true }
+      example:
+        logged_at: '2026-12-05T10:17:00+01:00'
+        pain_level: 6
+        pain_locations: [lower back, knees]
+        temperature_c: 37.4
+        fatigue_level: 6
+        water_intake_ml: 1400
+        sleep_hours: 6.5
+        high_stress: true
+        notes: Cold weather
+
+    Crisis:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time, nullable: true }
+        severity: { type: string, enum: [mild, moderate, severe] }
+        triggers: { type: array, items: { type: string }, example: [cold weather, dehydration] }
+        treatment: { type: string, nullable: true }
+        hospital_care: { type: boolean }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    CrisisInput:
+      type: object
+      properties:
+        started_at:
+          { type: string, format: date-time, description: With a timezone. Not in the future. }
+        ended_at:
+          {
+            type: string,
+            format: date-time,
+            nullable: true,
+            description: null while still going on. Not before started_at.,
+          }
+        severity: { type: string, enum: [mild, moderate, severe] }
+        triggers: { type: array, maxItems: 20, items: { type: string, maxLength: 100 } }
+        treatment: { type: string, maxLength: 500, nullable: true }
+        hospital_care: { type: boolean }
+        notes: { type: string, maxLength: 1000, nullable: true }
+      example:
+        started_at: '2026-12-04T07:17:00+01:00'
+        ended_at: '2026-12-05T07:17:00+01:00'
+        severity: moderate
+        triggers: [cold weather, dehydration]
+        treatment: Paracetamol and fluids
+        hospital_care: false
+
+    Medication:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: Folic acid }
+        dose: { type: string, example: 5 mg }
+        times: { type: array, items: { type: string }, example: ['08:00', '20:00'] }
+        start_date: { type: string, format: date, example: '2026-12-05' }
+        end_date: { type: string, format: date, nullable: true }
+        is_active: { type: boolean, example: true }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    MedicationInput:
+      type: object
+      properties:
+        name: { type: string, maxLength: 100 }
+        dose: { type: string, maxLength: 100, description: 'For example 5 mg or 1 tablet' }
+        times:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+          description: Times of day in Lagos, on the 24 hour clock. Sorted, with repeats dropped.
+        start_date:
+          {
+            type: string,
+            format: date,
+            description: Defaults to today. Can be in the future. Can't be cleared.,
+          }
+        end_date:
+          {
+            type: string,
+            format: date,
+            nullable: true,
+            description: null means until it's stopped. Not before start_date.,
+          }
+        is_active: { type: boolean, description: false stops the reminders but keeps the record }
+        notes: { type: string, maxLength: 1000, nullable: true }
+      example:
+        name: Folic acid
+        dose: 5 mg
+        times: ['08:00', '20:00']
+        notes: With food
+
+    Appointment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, example: Haematology review }
+        location: { type: string, nullable: true, example: LUTH }
+        scheduled_at: { type: string, format: date-time }
+        notes: { type: string, nullable: true }
+        reminder_sent_at:
+          {
+            type: string,
+            format: date-time,
+            nullable: true,
+            description: When the reminder email went out,
+          }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    AppointmentInput:
+      type: object
+      properties:
+        title: { type: string, maxLength: 150 }
+        location: { type: string, maxLength: 200, nullable: true }
+        scheduled_at:
+          { type: string, format: date-time, description: With a timezone. Must be in the future. }
+        notes: { type: string, maxLength: 1000, nullable: true }
+      example:
+        title: Haematology review
+        location: LUTH
+        scheduled_at: '2026-12-09T10:30:00+01:00'
+        notes: Bring blood results
+
+  responses:
+    ValidationError:
+      description: A field is missing or breaks a rule. `details` lists every problem.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            success: false
+            error:
+              code: VALIDATION_ERROR
+              message: pain_level must be a whole number from 0 to 10
+              details:
+                - { field: pain_level, message: pain_level must be a whole number from 0 to 10 }
+    ValidationOrNothingToUpdate:
+      description: A field breaks a rule (`VALIDATION_ERROR`), or no field was sent (`NOTHING_TO_UPDATE`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            success: false
+            error: { code: NOTHING_TO_UPDATE, message: Send at least one field to change }
+    Unauthenticated:
+      description: No token (`UNAUTHENTICATED`), or it's invalid, expired or logged out (`INVALID_TOKEN`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            success: false
+            error: { code: UNAUTHENTICATED, message: Please log in to continue }
+    Forbidden:
+      description: Donor accounts can't use health routes
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            success: false
+            error: { code: FORBIDDEN, message: Your account type cannot do this }
+    TooManyRequests:
+      description: Rate limit reached. The `RateLimit` headers say when to try again.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            success: false
+            error: { code: TOO_MANY_REQUESTS, message: Too many attempts. Try again in 15 minutes }
+    AdmissionNotFound:
+      description: No admission with this id belongs to this user
+      content:
+        application/json:
+          example:
+            { success: false, error: { code: ADMISSION_NOT_FOUND, message: Admission not found } }
+    SurgeryNotFound:
+      description: No surgery with this id belongs to this user
+      content:
+        application/json:
+          example:
+            { success: false, error: { code: SURGERY_NOT_FOUND, message: Surgery not found } }
+    TransfusionNotFound:
+      description: No transfusion with this id belongs to this user
+      content:
+        application/json:
+          example:
+            {
+              success: false,
+              error: { code: TRANSFUSION_NOT_FOUND, message: Transfusion not found },
+            }
+    SymptomLogNotFound:
+      description: No symptom log with this id belongs to this user
+      content:
+        application/json:
+          example:
+            {
+              success: false,
+              error: { code: SYMPTOM_LOG_NOT_FOUND, message: Symptom log not found },
+            }
+    CrisisNotFound:
+      description: No crisis with this id belongs to this user
+      content:
+        application/json:
+          example: { success: false, error: { code: CRISIS_NOT_FOUND, message: Crisis not found } }
+    MedicationNotFound:
+      description: No medication with this id belongs to this user
+      content:
+        application/json:
+          example:
+            { success: false, error: { code: MEDICATION_NOT_FOUND, message: Medication not found } }
+    AppointmentNotFound:
+      description: No appointment with this id belongs to this user
+      content:
+        application/json:
+          example:
+            {
+              success: false,
+              error: { code: APPOINTMENT_NOT_FOUND, message: Appointment not found },
+            }
