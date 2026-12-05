@@ -3,14 +3,19 @@ import { env } from '../config/env.js';
 import { RULES } from '../utils/constants.js';
 
 // Escapes a name before it goes into HTML, so a name like <b>Ade</b> shows as text
-const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const escapeHtml = (text) =>
+  String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-function layout(title, bodyHtml) {
+export function layout(
+  title,
+  bodyHtml,
+  footer = "If you didn't ask for this, you can ignore this email.",
+) {
   return `<div style="font-family: Arial, sans-serif; max-width: 520px; margin: auto; color: #222">
   <h2 style="color: #a0182b">SickleCare</h2>
   <h3>${title}</h3>
   ${bodyHtml}
-  <p style="color: #777; font-size: 13px">If you didn't ask for this, you can ignore this email.</p>
+  <p style="color: #777; font-size: 13px">${footer}</p>
 </div>`;
 }
 

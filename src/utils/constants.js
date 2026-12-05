@@ -48,7 +48,11 @@ export const RULES = {
   RESET_PASSWORD_TOKEN_MINUTES: 30,
 
   // Crisis warning (see src/services/riskService.js)
+  // Pain, fever, tiredness and water
   RISK_WINDOW_HOURS: 48,
+  // Stress, trauma and mosquito bites
+  RISK_ACTIVITY_DAYS: 14,
+  RECENT_CRISIS_DAYS: 21,
   // The emergency contact is emailed at most once in this many hours, so a user who checks
   // their risk five times in an evening doesn't send five alarming emails
   EMERGENCY_ALERT_COOLDOWN_HOURS: 24,
@@ -66,3 +70,9 @@ export const RULES = {
 
 // Pagination defaults for list endpoints
 export const PAGE = { DEFAULT_LIMIT: 20, MAX_LIMIT: 100 };
+
+// Proposal section 12
+export const DISCLAIMER =
+  'SickleCare supports self-management and record keeping. It does not diagnose conditions ' +
+  'or replace medical advice. In a crisis or emergency, contact a healthcare professional or ' +
+  'go to a hospital.';
