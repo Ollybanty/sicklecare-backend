@@ -165,6 +165,15 @@ The rules are in `src/services/riskService.js`, with no database calls, so `test
 
 The prompt lives in `src/services/aiSummaryService.js`.
 
+## How offline sync works
+
+When the app is offline it keeps new symptom logs and crises on the device. Back online, it sends them all to `POST /sync` as `{ "symptoms": [...], "crises": [...] }`, at most 200 entries at once (proposal feature 13).
+
+- **client_id:** the app gives every entry a UUID when it's made, and sends the same one on every retry. The tables have a unique `client_id`, so an entry sent twice is only saved once.
+- **Fields:** the same as `POST /symptoms` and `POST /crises`, with the same checks. `logged_at` is required here, since leaving it out would record the time of syncing instead.
+- **One bad entry doesn't block the rest.** The reply counts what was `saved`, `already_saved` and `failed`. `entries` gives each saved entry's server `id`, which the app needs to edit or delete it later. `errors` gives the list, position, field and message for each entry that failed.
+- **Retrying is safe:** sending the same batch again gives `already_saved` with the same ids.
+
 ## Team
 
 See [TASKS.md](TASKS.md) for how we split the work, and the rules we both follow.

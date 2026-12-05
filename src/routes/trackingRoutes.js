@@ -4,6 +4,7 @@ import { aiSummaryLimiter, crisisRiskLimiter } from '../middleware/rateLimit.js'
 import { validate } from '../middleware/validate.js';
 import { dateRangeRules, idParamRule, paginationRules } from '../validators/commonValidators.js';
 import { aiSummaryRules, crisisRules, symptomLogRules } from '../validators/trackingValidators.js';
+import { syncBodyRules } from '../validators/syncValidators.js';
 import { listSymptomLogs } from '../controllers/symptoms/listSymptomLogs.js';
 import { createSymptomLog } from '../controllers/symptoms/createSymptomLog.js';
 import { updateSymptomLog } from '../controllers/symptoms/updateSymptomLog.js';
@@ -54,6 +55,6 @@ router.post(
   getSymptomSummary,
 );
 
-router.post('/sync', requireAuth, requirePatient, syncEntries);
+router.post('/sync', ...patient, syncBodyRules, validate, syncEntries);
 
 export default router;
