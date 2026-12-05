@@ -57,6 +57,12 @@ export const RULES = {
   // their risk five times in an evening doesn't send five alarming emails
   EMERGENCY_ALERT_COOLDOWN_HOURS: 24,
 
+  // AI symptom summary. MAX_LOGS keeps one request inside Groq's free token limit.
+  AI_SUMMARY_DEFAULT_DAYS: 14,
+  AI_SUMMARY_MIN_DAYS: 7,
+  AI_SUMMARY_MAX_DAYS: 30,
+  AI_SUMMARY_MAX_LOGS: 120,
+
   APPOINTMENT_REMINDER_HOURS_BEFORE: 24,
   // A dose reminder goes out this many minutes before the dose time
   DOSE_REMINDER_MINUTES_BEFORE: 0,

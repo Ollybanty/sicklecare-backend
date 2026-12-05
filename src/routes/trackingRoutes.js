@@ -3,7 +3,7 @@ import { requireAuth, requirePatient } from '../middleware/auth.js';
 import { aiSummaryLimiter, crisisRiskLimiter } from '../middleware/rateLimit.js';
 import { validate } from '../middleware/validate.js';
 import { dateRangeRules, idParamRule, paginationRules } from '../validators/commonValidators.js';
-import { crisisRules, symptomLogRules } from '../validators/trackingValidators.js';
+import { aiSummaryRules, crisisRules, symptomLogRules } from '../validators/trackingValidators.js';
 import { listSymptomLogs } from '../controllers/symptoms/listSymptomLogs.js';
 import { createSymptomLog } from '../controllers/symptoms/createSymptomLog.js';
 import { updateSymptomLog } from '../controllers/symptoms/updateSymptomLog.js';
@@ -46,8 +46,10 @@ router.get('/crisis-risk/history', ...patient, paginationRules, validate, listRi
 
 router.post(
   '/ai/symptom-summary',
-  requireAuth,
-  requirePatient,
+  ...patient,
+  // Before the limiter, so a bad request doesn't use up the allowance
+  aiSummaryRules,
+  validate,
   aiSummaryLimiter,
   getSymptomSummary,
 );
