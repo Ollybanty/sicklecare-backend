@@ -1,5 +1,5 @@
 import { body } from 'express-validator';
-import { CRISIS_SEVERITY } from '../utils/constants.js';
+import { CRISIS_SEVERITY, RULES } from '../utils/constants.js';
 import {
   booleanRule,
   numberRule,
@@ -47,4 +47,12 @@ export const crisisRules = (isCreate) => [
   textRule('treatment', 500),
   booleanRule('hospital_care'),
   textRule('notes', 1000),
+];
+
+export const aiSummaryRules = [
+  numberRule(
+    'days',
+    { min: RULES.AI_SUMMARY_MIN_DAYS, max: RULES.AI_SUMMARY_MAX_DAYS, whole: true },
+    'optional',
+  ),
 ];

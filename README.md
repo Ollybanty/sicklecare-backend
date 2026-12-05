@@ -153,6 +153,18 @@ If the weather can't be fetched (no city, no API key, or OpenWeatherMap is down)
 
 The rules are in `src/services/riskService.js`, with no database calls, so `test/riskService.test.js` can test each one. To change a number, change `POINTS` or `THRESHOLDS` there and run `npm test`.
 
+## How the AI symptom summary works
+
+`POST /ai/symptom-summary` sends the user's recent symptom logs and crises to Groq and returns a plain language summary to show a doctor, a few patterns, and general self care tips (proposal feature 12). Nothing is saved.
+
+- **Body:** `{ "days": 14 }` is optional, from 7 to 30, and defaults to 14. At most the 120 newest logs are sent.
+- **What the AI sees:** dates, pain and where, temperature, fatigue, water, sleep, stress, trauma, mosquito bites, and each crisis's dates, severity, triggers and whether there was hospital care. Never the name, email, phone, address, notes or treatment, since free text could hold personal details.
+- **What it's told:** describe only what the logs show, never diagnose or suggest medication changes, and point to a doctor or hospital after a fever of 38°C or pain of 7 or more.
+- **Reply:** `summary`, `patterns` (up to 5), `tips` (up to 5), `period`, `logs_used`, `crises_used` and the disclaimer.
+- **Errors:** 400 `NO_SYMPTOM_LOGS` when there's nothing to summarise, and 503 when Groq isn't set up, is over its limit, or fails. Each user gets 10 summaries an hour.
+
+The prompt lives in `src/services/aiSummaryService.js`.
+
 ## Team
 
 See [TASKS.md](TASKS.md) for how we split the work, and the rules we both follow.
