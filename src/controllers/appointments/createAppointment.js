@@ -1,21 +1,19 @@
 // to be handled by: Oladele Ogunyemi
-import { notImplemented } from '../../utils/notImplemented.js';
+import { query } from '../../config/db.js';
+import { APPOINTMENT_COLUMNS, APPOINTMENT_FIELDS } from '../../services/scheduleService.js';
+import { buildInsert } from '../../utils/sql.js';
+import { sendSuccess } from '../../utils/respond.js';
 
-// POST /api/v1/appointments
-// Access: Patient or caregiver
-//
-// Task: Save a new appointment record for the user.
-//
-// Rules:
-//   - Body: title, location, scheduled_at, notes. Required: title, scheduled_at.
-//   - Add express-validator rules in src/validators/ and put them in the route before validate.
-//   - INSERT INTO appointments (user_id, ...) VALUES ($1, ...) RETURNING *. user_id always comes
-//     from req.user.id, never from the body.
-//   - Return 201 with the new row.
-//   - scheduled_at must be in the future.
-//
-// Tables: appointments
-// Spec: proposal feature 10
+// POST /api/v1/appointments  (Patient or caregiver)
 export async function createAppointment(req, res) {
-  return notImplemented(res);
+  const { columns, placeholders, values } = buildInsert(APPOINTMENT_FIELDS, req.body, 2);
+
+  const { rows } = await query(
+    `INSERT INTO appointments (user_id, ${columns})
+     VALUES ($1, ${placeholders})
+     RETURNING ${APPOINTMENT_COLUMNS}`,
+    [req.user.id, ...values],
+  );
+
+  sendSuccess(res, { status: 201, data: { appointment: rows[0] }, message: 'Appointment saved' });
 }

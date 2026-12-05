@@ -188,6 +188,18 @@ When the app is offline it keeps new symptom logs and crises on the device. Back
 - **One bad entry doesn't block the rest.** The reply counts what was `saved`, `already_saved` and `failed`. `entries` gives each saved entry's server `id`, which the app needs to edit or delete it later. `errors` gives the list, position, field and message for each entry that failed.
 - **Retrying is safe:** sending the same batch again gives `already_saved` with the same ids.
 
+## How reminders work
+
+A job inside the server runs every minute (`src/jobs/reminderJob.js`) and sends two kinds of reminder email. All times are Lagos time.
+
+- **Appointments:** one email 24 hours before, or within a minute if the appointment is sooner than that. Moving an appointment gives the new time its own reminder.
+- **Medications:** one email at each time in `times`, while the medication is active and between its start and end dates. Medications due at the same time go in one email. Each reminder creates a dose that the user can mark as taken with `PATCH /medications/doses/:id`.
+- **Never twice:** an appointment is claimed and marked as sent in one statement (`FOR UPDATE SKIP LOCKED`), and each dose is unique per medication and time. So even two servers running at once send each reminder only once.
+- **Catching up:** if the server was busy or restarting, doses from the last 10 minutes still get their reminder. Older ones are skipped.
+- **Failed emails** are logged and not retried, so a broken email setup never sends the same reminder over and over.
+
+The job only runs while the server is awake. On a host that puts the app to sleep when it's idle (like Render's free plan), reminders stop while it sleeps. Keep the app awake with a paid plan or an uptime pinger before relying on reminders.
+
 ## Team
 
 See [TASKS.md](TASKS.md) for how we split the work, and the rules we both follow.
