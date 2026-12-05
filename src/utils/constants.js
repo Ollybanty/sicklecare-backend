@@ -66,6 +66,8 @@ export const RULES = {
   APPOINTMENT_REMINDER_HOURS_BEFORE: 24,
   // A dose reminder goes out this many minutes before the dose time
   DOSE_REMINDER_MINUTES_BEFORE: 0,
+  // Doses missed while the server was busy still go out if they're this recent
+  DOSE_CATCH_UP_MINUTES: 10,
 
   // A patient can send at most this many donor requests a day
   DONOR_REQUESTS_PER_DAY: 5,

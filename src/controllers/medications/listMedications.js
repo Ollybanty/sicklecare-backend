@@ -1,19 +1,34 @@
 // to be handled by: Oladele Ogunyemi
-import { notImplemented } from '../../utils/notImplemented.js';
+import { query } from '../../config/db.js';
+import { MEDICATION_COLUMNS } from '../../services/scheduleService.js';
+import { getPagination, paginationMeta } from '../../utils/pagination.js';
+import { sendSuccess } from '../../utils/respond.js';
 
-// GET /api/v1/medications
-// Access: Patient or caregiver
-//
-// Task: List the user's medication records, newest first.
-//
-// Rules:
-//   - SELECT * FROM medications WHERE user_id = $1 ORDER BY created_at DESC.
-//   - Paginate with getPagination(req.query): LIMIT $2 OFFSET $3. Run a second query, SELECT
-//     COUNT(*), for the total, then sendSuccess(res, { data, pagination: paginationMeta(...) }).
-//   - Optional ?active=true to show only medications still being taken.
-//
-// Tables: medications
-// Spec: proposal feature 11
+// GET /api/v1/medications?active=true&page=1&limit=20  (Patient or caregiver)
+// ?active=true: switched on and not past the end date
 export async function listMedications(req, res) {
-  return notImplemented(res);
+  const { page, limit, offset } = getPagination(req.query);
+  const activeOnly = req.query.active === 'true';
+
+  const where = `user_id = $1${
+    activeOnly
+      ? ` AND is_active AND (end_date IS NULL OR end_date >= (now() AT TIME ZONE 'Africa/Lagos')::date)`
+      : ''
+  }`;
+
+  const [list, count] = await Promise.all([
+    query(
+      `SELECT ${MEDICATION_COLUMNS} FROM medications
+       WHERE ${where}
+       ORDER BY created_at DESC
+       LIMIT $2 OFFSET $3`,
+      [req.user.id, limit, offset],
+    ),
+    query(`SELECT count(*) AS total FROM medications WHERE ${where}`, [req.user.id]),
+  ]);
+
+  sendSuccess(res, {
+    data: { medications: list.rows },
+    pagination: paginationMeta({ page, limit }, count.rows[0].total),
+  });
 }

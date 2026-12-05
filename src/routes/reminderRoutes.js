@@ -1,7 +1,15 @@
 import { Router } from 'express';
 import { requireAuth, requirePatient } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
-import { idParamRule } from '../validators/commonValidators.js';
+import { idParamRule, paginationRules } from '../validators/commonValidators.js';
+import {
+  appointmentRules,
+  listAppointmentsRules,
+  listDosesRules,
+  listMedicationsRules,
+  markDoseRules,
+  medicationRules,
+} from '../validators/reminderValidators.js';
 import { listMedications } from '../controllers/medications/listMedications.js';
 import { createMedication } from '../controllers/medications/createMedication.js';
 import { listDoses } from '../controllers/medications/listDoses.js';
@@ -14,54 +22,55 @@ import { updateAppointment } from '../controllers/appointments/updateAppointment
 import { deleteAppointment } from '../controllers/appointments/deleteAppointment.js';
 
 // Medications, doses and appointments
-// Add each endpoint's validator rules between the checks and the controller, then validate.
 const router = Router();
+const patient = [requireAuth, requirePatient];
 
-router.get('/medications', requireAuth, requirePatient, listMedications);
-router.post('/medications', requireAuth, requirePatient, createMedication);
-router.get('/medications/doses', requireAuth, requirePatient, listDoses);
+router.get(
+  '/medications',
+  ...patient,
+  paginationRules,
+  listMedicationsRules,
+  validate,
+  listMedications,
+);
+router.post('/medications', ...patient, medicationRules(true), validate, createMedication);
+// Before /medications/:id, or Express would read "doses" as an id
+router.get('/medications/doses', ...patient, listDosesRules, validate, listDoses);
 router.patch(
   '/medications/doses/:id',
-  requireAuth,
-  requirePatient,
+  ...patient,
   idParamRule,
+  markDoseRules,
   validate,
   markDoseTaken,
 );
 router.patch(
   '/medications/:id',
-  requireAuth,
-  requirePatient,
+  ...patient,
   idParamRule,
+  medicationRules(false),
   validate,
   updateMedication,
 );
-router.delete(
-  '/medications/:id',
-  requireAuth,
-  requirePatient,
-  idParamRule,
-  validate,
-  deleteMedication,
-);
+router.delete('/medications/:id', ...patient, idParamRule, validate, deleteMedication);
 
-router.get('/appointments', requireAuth, requirePatient, listAppointments);
-router.post('/appointments', requireAuth, requirePatient, createAppointment);
+router.get(
+  '/appointments',
+  ...patient,
+  paginationRules,
+  listAppointmentsRules,
+  validate,
+  listAppointments,
+);
+router.post('/appointments', ...patient, appointmentRules(true), validate, createAppointment);
 router.patch(
   '/appointments/:id',
-  requireAuth,
-  requirePatient,
+  ...patient,
   idParamRule,
+  appointmentRules(false),
   validate,
   updateAppointment,
 );
-router.delete(
-  '/appointments/:id',
-  requireAuth,
-  requirePatient,
-  idParamRule,
-  validate,
-  deleteAppointment,
-);
+router.delete('/appointments/:id', ...patient, idParamRule, validate, deleteAppointment);
 
 export default router;

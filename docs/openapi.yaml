@@ -48,6 +48,10 @@ tags:
     description: The AI symptom summary and the health report (patients and caregivers)
   - name: Offline sync
     description: Saving entries made while offline (patients and caregivers)
+  - name: Medications
+    description: Medications, their daily doses and dose reminders (patients and caregivers)
+  - name: Appointments
+    description: Clinic appointments and their reminder emails (patients and caregivers)
 
 security:
   - bearerAuth: []
@@ -1358,6 +1362,334 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  # ---------- Medications ----------
+
+  /medications:
+    get:
+      tags: [Medications]
+      summary: List medications
+      description: Newest first. `?active=true` shows only medications switched on and not past their end date.
+      parameters:
+        - name: active
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of medications
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      medications:
+                        type: array
+                        items: { $ref: '#/components/schemas/Medication' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Medications]
+      summary: Add a medication
+      description: |
+        `times` are the times of day to take it, in Lagos time. A reminder email goes out at
+        each one while the medication is active. `start_date` defaults to today.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/MedicationInput'
+                - required: [name, dose, times]
+      responses:
+        '201':
+          description: Saved
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  medication:
+                    id: 3d1c8a5e-7f2b-4c61-9a0e-5b8d2f4e6a17
+                    name: Folic acid
+                    dose: 5 mg
+                    times: ['08:00', '20:00']
+                    start_date: '2026-12-05'
+                    end_date: null
+                    is_active: true
+                    notes: With food
+                    created_at: '2026-12-05T12:30:00.000Z'
+                    updated_at: '2026-12-05T12:30:00.000Z'
+                message: Medication saved
+        '400':
+          description: A field breaks a rule, or end_date is before start_date (`INVALID_DATES`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                success: false
+                error:
+                  code: VALIDATION_ERROR
+                  message: Each time must be on the 24 hour clock, like 08:00 or 20:30
+                  details:
+                    [
+                      {
+                        field: times,
+                        message: 'Each time must be on the 24 hour clock, like 08:00 or 20:30',
+                      },
+                    ]
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /medications/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Medications]
+      summary: Change a medication
+      description: |
+        Send only the fields to change. New times apply from the next dose. To stop a
+        medication but keep its dose history, set `is_active` to false instead of deleting it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MedicationInput' }
+      responses:
+        '200':
+          description: Updated, with the whole medication
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      medication: { $ref: '#/components/schemas/Medication' }
+                  message: { type: string, example: Medication updated }
+        '400':
+          description: A field breaks a rule, nothing was sent (`NOTHING_TO_UPDATE`), or end_date would be before start_date (`INVALID_DATES`)
+          content:
+            application/json:
+              example:
+                success: false
+                error: { code: INVALID_DATES, message: end_date cannot be before start_date }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/MedicationNotFound' }
+    delete:
+      tags: [Medications]
+      summary: Delete a medication and its dose history
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              example: { success: true, data: null, message: Medication deleted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/MedicationNotFound' }
+
+  /medications/doses:
+    get:
+      tags: [Medications]
+      summary: Doses due on a day
+      description: |
+        Earliest first, with whether each was taken. A dose appears once it falls due, since
+        the reminder job creates it then, so later doses today aren't listed yet.
+      parameters:
+        - name: date
+          in: query
+          description: A day in Lagos. Defaults to today.
+          schema: { type: string, format: date, example: '2026-12-05' }
+      responses:
+        '200':
+          description: The doses
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  doses:
+                    - id: 97965177-785a-43b5-9564-be48f681ac2c
+                      medication_id: 3d1c8a5e-7f2b-4c61-9a0e-5b8d2f4e6a17
+                      name: Folic acid
+                      dose: 5 mg
+                      scheduled_for: '2026-12-05T07:00:00.000Z'
+                      reminder_sent_at: '2026-12-05T07:00:00.412Z'
+                      taken_at: null
+                      taken: false
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /medications/doses/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Medications]
+      summary: Mark a dose as taken, or undo it
+      description: Marking it taken twice keeps the first time.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [taken]
+              properties:
+                taken: { type: boolean, example: true }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  dose:
+                    id: 97965177-785a-43b5-9564-be48f681ac2c
+                    medication_id: 3d1c8a5e-7f2b-4c61-9a0e-5b8d2f4e6a17
+                    name: Folic acid
+                    dose: 5 mg
+                    scheduled_for: '2026-12-05T07:00:00.000Z'
+                    reminder_sent_at: '2026-12-05T07:00:00.412Z'
+                    taken_at: '2026-12-05T07:04:12.118Z'
+                    taken: true
+                message: Dose marked as taken
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: No dose with this id belongs to this user
+          content:
+            application/json:
+              example: { success: false, error: { code: DOSE_NOT_FOUND, message: Dose not found } }
+
+  # ---------- Appointments ----------
+
+  /appointments:
+    get:
+      tags: [Appointments]
+      summary: List appointments
+      description: |
+        `?upcoming=true` gives the ones still to come, soonest first. `?upcoming=false` gives
+        past ones, most recent first. Left out, all of them, latest first.
+      parameters:
+        - name: upcoming
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of appointments
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      appointments:
+                        type: array
+                        items: { $ref: '#/components/schemas/Appointment' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Appointments]
+      summary: Add an appointment
+      description: |
+        A reminder email goes out 24 hours before, or within a minute if the appointment is
+        sooner than that. `reminder_sent_at` shows when it went.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/AppointmentInput'
+                - required: [title, scheduled_at]
+      responses:
+        '201':
+          description: Saved
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  appointment:
+                    id: 6a2f9c1d-3b4e-4d5f-8a7b-9c0d1e2f3a4b
+                    title: Haematology review
+                    location: LUTH
+                    scheduled_at: '2026-12-09T09:30:00.000Z'
+                    notes: Bring blood results
+                    reminder_sent_at: null
+                    created_at: '2026-12-05T12:30:00.000Z'
+                    updated_at: '2026-12-05T12:30:00.000Z'
+                message: Appointment saved
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /appointments/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Appointments]
+      summary: Change an appointment
+      description: Send only the fields to change. A new `scheduled_at` gets its own reminder.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppointmentInput' }
+      responses:
+        '200':
+          description: Updated, with the whole appointment
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      appointment: { $ref: '#/components/schemas/Appointment' }
+                  message: { type: string, example: Appointment updated }
+        '400': { $ref: '#/components/responses/ValidationOrNothingToUpdate' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/AppointmentNotFound' }
+    delete:
+      tags: [Appointments]
+      summary: Delete an appointment
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              example: { success: true, data: null, message: Appointment deleted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/AppointmentNotFound' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1680,6 +2012,84 @@ components:
         treatment: Paracetamol and fluids
         hospital_care: false
 
+    Medication:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: Folic acid }
+        dose: { type: string, example: 5 mg }
+        times: { type: array, items: { type: string }, example: ['08:00', '20:00'] }
+        start_date: { type: string, format: date, example: '2026-12-05' }
+        end_date: { type: string, format: date, nullable: true }
+        is_active: { type: boolean, example: true }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    MedicationInput:
+      type: object
+      properties:
+        name: { type: string, maxLength: 100 }
+        dose: { type: string, maxLength: 100, description: 'For example 5 mg or 1 tablet' }
+        times:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+          description: Times of day in Lagos, on the 24 hour clock. Sorted, with repeats dropped.
+        start_date:
+          {
+            type: string,
+            format: date,
+            description: Defaults to today. Can be in the future. Can't be cleared.,
+          }
+        end_date:
+          {
+            type: string,
+            format: date,
+            nullable: true,
+            description: null means until it's stopped. Not before start_date.,
+          }
+        is_active: { type: boolean, description: false stops the reminders but keeps the record }
+        notes: { type: string, maxLength: 1000, nullable: true }
+      example:
+        name: Folic acid
+        dose: 5 mg
+        times: ['08:00', '20:00']
+        notes: With food
+
+    Appointment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, example: Haematology review }
+        location: { type: string, nullable: true, example: LUTH }
+        scheduled_at: { type: string, format: date-time }
+        notes: { type: string, nullable: true }
+        reminder_sent_at:
+          {
+            type: string,
+            format: date-time,
+            nullable: true,
+            description: When the reminder email went out,
+          }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    AppointmentInput:
+      type: object
+      properties:
+        title: { type: string, maxLength: 150 }
+        location: { type: string, maxLength: 200, nullable: true }
+        scheduled_at:
+          { type: string, format: date-time, description: With a timezone. Must be in the future. }
+        notes: { type: string, maxLength: 1000, nullable: true }
+      example:
+        title: Haematology review
+        location: LUTH
+        scheduled_at: '2026-12-09T10:30:00+01:00'
+        notes: Bring blood results
+
   responses:
     ValidationError:
       description: A field is missing or breaks a rule. `details` lists every problem.
@@ -1760,3 +2170,18 @@ components:
       content:
         application/json:
           example: { success: false, error: { code: CRISIS_NOT_FOUND, message: Crisis not found } }
+    MedicationNotFound:
+      description: No medication with this id belongs to this user
+      content:
+        application/json:
+          example:
+            { success: false, error: { code: MEDICATION_NOT_FOUND, message: Medication not found } }
+    AppointmentNotFound:
+      description: No appointment with this id belongs to this user
+      content:
+        application/json:
+          example:
+            {
+              success: false,
+              error: { code: APPOINTMENT_NOT_FOUND, message: Appointment not found },
+            }
