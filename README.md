@@ -130,7 +130,28 @@ Every reply starts with `success`:
 
 ## How the crisis warning works
 
-Recent symptoms (last 48 hours), triggers, the local weather and any recent crisis each add points. The total gives a low, medium or high risk. A high risk returns self care steps, advises seeing a doctor if symptoms are severe, and emails the user's emergency contact (at most once a day). The rules are in `src/services/riskService.js`, separate from everything else so they can be tested on their own.
+`GET /crisis-risk` adds up points from the user's recent logs, the weather in their profile's city, and any recent crisis (proposal section 7). Each factor counts once, however many logs show it.
+
+| Factor                                    | Looks at      | Points |
+| ----------------------------------------- | ------------- | ------ |
+| Pain 7 or more out of 10                  | last 48 hours | 3      |
+| Pain 4 to 6 (only without severe pain)    | last 48 hours | 1      |
+| Fever, 38°C or above                      | last 48 hours | 3      |
+| Tiredness or weakness 7 or more out of 10 | last 48 hours | 1      |
+| Water intake under 1.5 litres             | last 48 hours | 1      |
+| High stress                               | last 2 weeks  | 1      |
+| Injury or trauma                          | last 2 weeks  | 1      |
+| Mosquito bites                            | last 2 weeks  | 1      |
+| Weather under 18°C or over 35°C           | right now     | 1      |
+| A crisis that started in the last 3 weeks | last 3 weeks  | 2      |
+
+**0 to 2 is low, 3 to 5 is medium, 6 or more is high.** Severe pain or a fever alone gives medium, and the two together give high.
+
+Every check returns self care steps. A medium risk also says to check again later, and a high risk adds "take your prescribed pain relief" and "if the pain is severe or you have a fever, go to the hospital now". A high risk emails the emergency contact, at most once every 24 hours. The email only says the risk is high and asks them to check in: it leaves out the symptoms.
+
+If the weather can't be fetched (no city, no API key, or OpenWeatherMap is down), the check still works from the symptoms alone. Every check is saved, and `GET /crisis-risk/history` lists them.
+
+The rules are in `src/services/riskService.js`, with no database calls, so `test/riskService.test.js` can test each one. To change a number, change `POINTS` or `THRESHOLDS` there and run `npm test`.
 
 ## Team
 

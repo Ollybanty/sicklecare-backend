@@ -1,17 +1,50 @@
 // to be handled by: Oladele Ogunyemi
-// Current weather for a city from OpenWeatherMap, used by the crisis warning.
-//
-// Task: build getCurrentWeather(city).
-//   - GET https://api.openweathermap.org/data/2.5/weather?q=<city>,NG&units=metric&appid=<key>
-//     (key in env.openWeatherApiKey). Use encodeURIComponent on the city.
-//   - Return { city, temperature_c, feels_like_c, humidity, description }.
-//   - Use AbortSignal.timeout(8000) so a slow weather API can't hang the request.
-//   - Never throw. If there's no key, no city, or the call fails, return null: the risk check
-//     still works from symptoms alone, it just skips the weather points.
-//   - Optional: keep results in a Map for 15 minutes per city, so many users in Lagos share one
-//     call (the free plan allows 60 calls a minute).
-//
-// Spec: proposal sections 6 and 7
+import { env } from '../config/env.js';
+
+// Current weather from OpenWeatherMap for the crisis warning
+
+const URL = 'https://api.openweathermap.org/data/2.5/weather';
+const CACHE_MS = 15 * 60 * 1000;
+
+// Keyed by lowercase city, so users in the same city share one call
+const cache = new Map();
+
+// Never throws. Returns null when weather isn't available, and the check carries on without it.
 export async function getCurrentWeather(city) {
-  return null;
+  if (!env.openWeatherApiKey || !city?.trim()) return null;
+
+  const key = city.trim().toLowerCase();
+  const saved = cache.get(key);
+  if (saved && Date.now() - saved.savedAt < CACHE_MS) return saved.weather;
+
+  // ",NG" keeps the match to Nigerian cities
+  const url = `${URL}?q=${encodeURIComponent(city.trim())},NG&units=metric&appid=${env.openWeatherApiKey}`;
+
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) {
+      // Never log the URL, it has the key
+      console.warn(`Weather unavailable for "${city}" (status ${response.status})`);
+      return null;
+    }
+
+    const data = await response.json();
+    const weather = {
+      city: data.name,
+      temperature_c: data.main.temp,
+      feels_like_c: data.main.feels_like,
+      humidity: data.main.humidity,
+      description: data.weather?.[0]?.description ?? null,
+    };
+    cache.set(key, { weather, savedAt: Date.now() });
+    return weather;
+  } catch (err) {
+    console.warn(`Weather unavailable for "${city}": ${err.message}`);
+    return null;
+  }
+}
+
+// For tests only
+export function clearWeatherCache() {
+  cache.clear();
 }

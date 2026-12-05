@@ -42,7 +42,7 @@ router.patch('/crises/:id', ...patient, idParamRule, crisisRules(false), validat
 router.delete('/crises/:id', ...patient, idParamRule, validate, deleteCrisis);
 
 router.get('/crisis-risk', requireAuth, requirePatient, crisisRiskLimiter, getCrisisRisk);
-router.get('/crisis-risk/history', requireAuth, requirePatient, listRiskChecks);
+router.get('/crisis-risk/history', ...patient, paginationRules, validate, listRiskChecks);
 
 router.post(
   '/ai/symptom-summary',

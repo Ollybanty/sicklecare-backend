@@ -1,12 +1,7 @@
 // to be handled by: Oladele Ogunyemi
 import * as report from '../../services/reportService.js';
 import { sendSuccess } from '../../utils/respond.js';
-
-// Shown on every report (proposal section 12)
-const DISCLAIMER =
-  'SickleCare supports self-management and record keeping. It does not diagnose conditions ' +
-  'or replace medical advice. In a crisis or emergency, contact a healthcare professional or ' +
-  'go to a hospital.';
+import { DISCLAIMER } from '../../utils/constants.js';
 
 // GET /api/v1/reports/health-summary  (Patient or caregiver)
 // A summary of the user's health to show a doctor
