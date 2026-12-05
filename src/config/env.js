@@ -38,6 +38,10 @@ export const env = {
   groqApiKey: process.env.GROQ_API_KEY || '',
   openWeatherApiKey: process.env.OPENWEATHER_API_KEY || '',
 
+  // /api/docs is off unless both are set
+  docsUsername: process.env.DOCS_USERNAME || '',
+  docsPassword: process.env.DOCS_PASSWORD || '',
+
   // Browsers on these addresses may call the API. Postman and mobile apps send no origin.
   corsOrigins: (process.env.CORS_ORIGINS || '')
     .split(',')

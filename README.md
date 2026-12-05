@@ -16,7 +16,7 @@ Personal capstone project for the TechCrush Backend Development programme, built
 | Validation       | express-validator                                         |
 | Reminders        | node-cron, every minute                                   |
 | External APIs    | Email (Gmail or Brevo), Groq (AI summary), OpenWeatherMap |
-| Testing and docs | node:test, a Postman collection, this README              |
+| Testing and docs | node:test, Swagger (OpenAPI), this README                 |
 
 ## Getting started
 
@@ -51,6 +51,20 @@ Personal capstone project for the TechCrush Backend Development programme, built
    ```
 
    Check it at http://localhost:4000/api/v1/health.
+
+## API docs (Swagger)
+
+Every built endpoint is documented in [`docs/openapi.yaml`](docs/openapi.yaml) and shown at:
+
+```
+http://localhost:4000/api/docs
+```
+
+The page asks for a username and password. Set `DOCS_USERNAME` and `DOCS_PASSWORD` in `.env` to turn it on (the docs are off while either is empty). Ten wrong logins lock that IP out for 15 minutes. Share the login privately, never in the repo.
+
+- **Trying endpoints:** log in with `POST /auth/login`, click **Authorize**, and paste the token.
+- **Postman:** import `http://localhost:4000/api/docs/openapi.json` (with the same login) to get a ready made collection.
+- **Adding an endpoint:** update `docs/openapi.yaml` in the same PR, then restart the server to see it.
 
 ## Scripts
 

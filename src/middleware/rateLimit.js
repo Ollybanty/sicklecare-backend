@@ -32,3 +32,9 @@ export const resetPasswordLimiter = limiter(10, 15);
 // Protects the free Groq and OpenWeatherMap allowances
 export const aiSummaryLimiter = limiter(10, 60, perUser);
 export const crisisRiskLimiter = limiter(30, 60, perUser);
+
+// Only wrong docs logins count, so a normal visit never hits the limit
+export const docsLoginLimiter = limiter(10, 15, {
+  skipSuccessfulRequests: true,
+  skip: (req) => !req.headers.authorization,
+});
