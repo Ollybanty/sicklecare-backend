@@ -200,6 +200,19 @@ A job inside the server runs every minute (`src/jobs/reminderJob.js`) and sends 
 
 The job only runs while the server is awake. On a host that puts the app to sleep when it's idle (like Render's free plan), reminders stop while it sleeps. Keep the app awake with a paid plan or an uptime pinger before relying on reminders.
 
+## How the donor network works
+
+Any account can join as a blood donor with `PUT /donors/me`, and `donor` accounts can only do this. Patients and caregivers search for donors and ask them for help (proposal feature 9).
+
+- **Search:** `GET /donors/search` lists donors in a city whose blood group can give to the patient's, using the standard ABO and RhD chart (`COMPATIBLE_DONORS` in `src/utils/constants.js`). Donors who switched `is_available` off, closed their account, or donated in the last 3 months are left out. The blood group and city default to the patient's own. In a URL, send `A+` as `A%2B`.
+- **Privacy:** search only shows the blood group, city, state and last donation date. Names, phones and emails are shared only after a donor accepts, both in the emails and in `GET /donor-requests`.
+- **Requests:** `POST /donors/:id/requests` emails the donor. The donor must pass the same checks as search, so a hidden donor can't be asked by id either. A patient can send 5 requests a day, and only one pending request to the same donor at a time.
+- **Answers:** with `PATCH /donor-requests/:id`, the donor can `accept` or `decline`, and the patient can `cancel`. Only a pending request can change. On accept, both sides get an email with the other's name, phone (when saved) and email.
+
+A match here only means the donor is worth asking. People with Sickle Cell Disease often need extra matching at the hospital, so it never means the blood is safe to transfuse.
+
+The rules for which donors can be asked are in `src/services/donorRules.js`, and `test/donors.test.js` tests the chart, the validators and the emails.
+
 ## Team
 
 See [TASKS.md](TASKS.md) for how we split the work, and the rules we both follow.

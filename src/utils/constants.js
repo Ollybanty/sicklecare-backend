@@ -71,6 +71,8 @@ export const RULES = {
 
   // A patient can send at most this many donor requests a day
   DONOR_REQUESTS_PER_DAY: 5,
+  // Months a donor rests after giving blood before they can be asked again
+  DONOR_REST_MONTHS: 3,
 
   // The most entries one POST /sync can carry
   SYNC_MAX_ITEMS: 200,
