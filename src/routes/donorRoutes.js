@@ -9,21 +9,34 @@ import { searchDonors } from '../controllers/donors/searchDonors.js';
 import { listDonorRequests } from '../controllers/donors/listDonorRequests.js';
 import { requestDonor } from '../controllers/donors/requestDonor.js';
 import { respondDonorRequest } from '../controllers/donors/respondDonorRequest.js';
+import {
+  saveDonorProfileRules,
+  searchDonorsRules,
+  requestDonorRules,
+} from '../validators/donorValidators.js';
 
 // The blood donor network
 // Add each endpoint's validator rules between the checks and the controller, then validate.
 const router = Router();
 
-router.put('/donors/me', requireAuth, saveDonorProfile);
+router.put('/donors/me', requireAuth, saveDonorProfileRules, validate, saveDonorProfile);
 router.get('/donors/me', requireAuth, getDonorProfile);
 router.delete('/donors/me', requireAuth, leaveDonorNetwork);
-router.get('/donors/search', requireAuth, requirePatient, searchDonors);
+router.get(
+  '/donors/search',
+  requireAuth,
+  requirePatient,
+  searchDonorsRules,
+  validate,
+  searchDonors,
+);
 router.get('/donor-requests', requireAuth, listDonorRequests);
 router.post(
   '/donors/:id/requests',
   requireAuth,
   requirePatient,
   idParamRule,
+  requestDonorRules,
   validate,
   requestDonor,
 );
