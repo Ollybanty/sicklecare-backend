@@ -1,7 +1,7 @@
 // to be handled by: Orji Onyinyechi Lilian
-// Validates donor profile input fields before they are saved to the database.
+// Validates donor network input before it reaches the controllers.
 import { body, query as queryParam } from 'express-validator';
-import { BLOOD_GROUPS } from '../utils/constants.js';
+import { BLOOD_GROUPS, DONOR_REQUEST_STATUS } from '../utils/constants.js';
 import { booleanRule, paginationRules, pastDateRule, textRule } from './commonValidators.js';
 
 export const saveDonorProfileRules = [
@@ -22,7 +22,9 @@ export const searchDonorsRules = [
   queryParam('blood_group')
     .optional({ checkFalsy: true })
     .isIn(BLOOD_GROUPS)
-    .withMessage(`blood_group must be one of: ${BLOOD_GROUPS.join(', ')}`),
+    .withMessage(
+      `blood_group must be one of: ${BLOOD_GROUPS.join(', ')}. In a URL, send + as %2B, like A%2B`,
+    ),
 
   queryParam('city')
     .optional({ checkFalsy: true })
@@ -65,4 +67,27 @@ export const requestDonorRules = [
     .withMessage('needed_by cannot be in the past'),
 
   textRule('message', 1000),
+];
+
+const STATUSES = Object.values(DONOR_REQUEST_STATUS);
+
+export const listDonorRequestsRules = [
+  queryParam('role')
+    .optional()
+    .isIn(['sent', 'received'])
+    .withMessage('role must be sent or received'),
+  queryParam('status')
+    .optional()
+    .isIn(STATUSES)
+    .withMessage(`status must be one of: ${STATUSES.join(', ')}`),
+  ...paginationRules,
+];
+
+export const respondDonorRequestRules = [
+  body('action')
+    .exists({ values: 'null' })
+    .withMessage('action is required')
+    .bail()
+    .isIn(['accept', 'decline', 'cancel'])
+    .withMessage('action must be accept, decline or cancel'),
 ];

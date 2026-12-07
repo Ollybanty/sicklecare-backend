@@ -1,8 +1,8 @@
-
 // to be handled by: Orji Onyinyechi Lilian
 import { query } from '../../config/db.js';
 import { AppError } from '../../utils/AppError.js';
-import { COMPATIBLE_DONORS } from '../../utils/constants.js';
+import { COMPATIBLE_DONORS, RULES } from '../../utils/constants.js';
+import { askableDonorSql } from '../../services/donorRules.js';
 import { getPagination, paginationMeta } from '../../utils/pagination.js';
 import { sendSuccess } from '../../utils/respond.js';
 
@@ -40,32 +40,26 @@ export async function searchDonors(req, res) {
 
   const compatibleGroups = COMPATIBLE_DONORS[blood_group];
 
+  // Never names or contacts
   const filters = `
-    WHERE d.is_available = true
-      AND d.blood_group = ANY($1)
+    FROM donors d
+    JOIN users u ON u.id = d.user_id
+    WHERE d.blood_group = ANY($1)
       AND lower(d.city) = lower($2)
       AND d.user_id <> $3
-      AND (
-        d.last_donated_on IS NULL
-        OR d.last_donated_on <= CURRENT_DATE - INTERVAL '3 months'
-      )
+      AND ${askableDonorSql('$4')}
   `;
+  const params = [compatibleGroups, city, req.user.id, RULES.DONOR_REST_MONTHS];
 
   const [list, count] = await Promise.all([
     query(
       `SELECT d.user_id, d.blood_group, d.city, d.state, d.last_donated_on
-       FROM donors d
        ${filters}
        ORDER BY d.created_at DESC, d.user_id
-       LIMIT $4 OFFSET $5`,
-      [compatibleGroups, city, req.user.id, limit, offset],
+       LIMIT $5 OFFSET $6`,
+      [...params, limit, offset],
     ),
-    query(
-      `SELECT count(*) AS total
-       FROM donors d
-       ${filters}`,
-      [compatibleGroups, city, req.user.id],
-    ),
+    query(`SELECT count(*) AS total ${filters}`, params),
   ]);
 
   return sendSuccess(res, {

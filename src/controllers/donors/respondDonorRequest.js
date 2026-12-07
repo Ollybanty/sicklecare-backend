@@ -3,18 +3,27 @@ import { withTransaction } from '../../config/db.js';
 import { AppError } from '../../utils/AppError.js';
 import { DONOR_REQUEST_STATUS } from '../../utils/constants.js';
 import { trySendEmail } from '../../services/emailService.js';
-import { escapeHtml, layout } from '../../services/authEmails.js';
+import {
+  requestAcceptedMessage,
+  requestDeclinedMessage,
+  youAcceptedMessage,
+} from '../../services/donorEmails.js';
 import { sendSuccess } from '../../utils/respond.js';
 
-// PATCH /api/v1/donor-requests/:id
-// Access: Donor (accept/decline) or requesting patient (cancel).
-export async function respondDonorRequest(req, res) {
-  const { action } = req.body;
-  const userId = req.user.id;
+// The new status, and who may take each action
+const ACTIONS = {
+  accept: { status: DONOR_REQUEST_STATUS.ACCEPTED, by: 'donor_id', done: 'accepted' },
+  decline: { status: DONOR_REQUEST_STATUS.DECLINED, by: 'donor_id', done: 'declined' },
+  cancel: { status: DONOR_REQUEST_STATUS.CANCELLED, by: 'patient_id', done: 'cancelled' },
+};
 
-  if (!['accept', 'decline', 'cancel'].includes(action)) {
-    throw new AppError(400, 'INVALID_REQUEST_ACTION', 'action must be accept, decline or cancel');
-  }
+const notFound = () => new AppError(404, 'REQUEST_NOT_FOUND', 'Donor request not found');
+
+// PATCH /api/v1/donor-requests/:id
+// Access: Donor (accept or decline) or the requesting patient (cancel).
+export async function respondDonorRequest(req, res) {
+  const action = ACTIONS[req.body.action];
+  const userId = req.user.id;
 
   const result = await withTransaction(async (client) => {
     const requestResult = await client.query(
@@ -37,19 +46,9 @@ export async function respondDonorRequest(req, res) {
       [req.params.id, userId],
     );
 
-    if (requestResult.rows.length === 0) {
-      throw new AppError(404, 'REQUEST_NOT_FOUND', 'Donor request not found');
-    }
-
     const request = requestResult.rows[0];
-
-    if ((action === 'accept' || action === 'decline') && request.donor_id !== userId) {
-      throw new AppError(404, 'REQUEST_NOT_FOUND', 'Donor request not found');
-    }
-
-    if (action === 'cancel' && request.patient_id !== userId) {
-      throw new AppError(404, 'REQUEST_NOT_FOUND', 'Donor request not found');
-    }
+    // The wrong party gets a 404 too, so nothing is revealed
+    if (!request || request[action.by] !== userId) throw notFound();
 
     if (request.status !== DONOR_REQUEST_STATUS.PENDING) {
       throw new AppError(
@@ -59,115 +58,56 @@ export async function respondDonorRequest(req, res) {
       );
     }
 
-    const newStatus = {
-      accept: DONOR_REQUEST_STATUS.ACCEPTED,
-      decline: DONOR_REQUEST_STATUS.DECLINED,
-      cancel: DONOR_REQUEST_STATUS.CANCELLED,
-    }[action];
-
     const updateResult = await client.query(
       `UPDATE donor_requests
        SET status = $1, responded_at = now()
-       WHERE id = $2 AND status = $3
+       WHERE id = $2
        RETURNING id, patient_id, donor_id, blood_group, hospital,
                  city, needed_by, message, status, responded_at, created_at, updated_at`,
-      [newStatus, request.id, DONOR_REQUEST_STATUS.PENDING],
+      [action.status, request.id],
     );
-
-    if (updateResult.rows.length === 0) {
-      throw new AppError(
-        409,
-        'REQUEST_ALREADY_CLOSED',
-        'This donor request has already been responded to',
-      );
-    }
 
     return { request: updateResult.rows[0], details: request };
   });
 
   const { details } = result;
+  const patient = {
+    name: details.patient_name || 'Patient',
+    phone: details.patient_phone,
+    email: details.patient_email,
+  };
+  const donor = {
+    name: details.donor_name || 'Donor',
+    phone: details.donor_phone,
+    email: details.donor_email,
+  };
 
-  if (action === 'accept') {
+  // After the transaction, so a failed email can't undo the response
+  if (req.body.action === 'accept') {
     await Promise.all([
       trySendEmail(
-        {
-          to: details.patient_email,
-          subject: 'Your blood donor request was accepted',
-          text: `Hello ${details.patient_name || 'there'},
-
-Your blood donor request has been accepted.
-
-Donor: ${details.donor_name || 'Donor'}
-Phone: ${details.donor_phone || 'Not provided'}
-
-Please contact the donor to coordinate.
-
-SickleCare`,
-          html: layout(
-            'Donor request accepted',
-            `<p>Hello ${escapeHtml(details.patient_name || 'there')},</p>
-             <p>Your blood donor request has been accepted.</p>
-             <p><strong>Donor:</strong> ${escapeHtml(details.donor_name || 'Donor')}</p>
-             <p><strong>Phone:</strong> ${escapeHtml(details.donor_phone || 'Not provided')}</p>
-             <p>Please contact the donor to coordinate.</p>`,
-            'SickleCare donor network',
-          ),
-        },
-        { label: 'donor request accepted - patient', userId: details.patient_id },
+        requestAcceptedMessage({ to: patient.email, patientName: patient.name, donor }),
+        { label: 'donor request accepted, to the patient', userId: details.patient_id },
       ),
       trySendEmail(
-        {
-          to: details.donor_email,
-          subject: 'You accepted a blood donation request',
-          text: `Hello ${details.donor_name || 'there'},
-
-You accepted a blood donation request.
-
-Patient: ${details.patient_name || 'Patient'}
-Phone: ${details.patient_phone || 'Not provided'}
-Hospital: ${details.hospital}
-
-Please contact the patient to coordinate.
-
-SickleCare`,
-          html: layout(
-            'Request acceptance confirmation',
-            `<p>Hello ${escapeHtml(details.donor_name || 'there')},</p>
-             <p>You accepted a blood donation request.</p>
-             <p><strong>Patient:</strong> ${escapeHtml(details.patient_name || 'Patient')}</p>
-             <p><strong>Phone:</strong> ${escapeHtml(details.patient_phone || 'Not provided')}</p>
-             <p><strong>Hospital:</strong> ${escapeHtml(details.hospital)}</p>
-             <p>Please contact the patient to coordinate.</p>`,
-            'Thank you for supporting the SickleCare donor network',
-          ),
-        },
-        { label: 'donor request accepted - donor', userId: details.donor_id },
+        youAcceptedMessage({
+          to: donor.email,
+          donorName: donor.name,
+          patient,
+          hospital: details.hospital,
+        }),
+        { label: 'donor request accepted, to the donor', userId: details.donor_id },
       ),
     ]);
-  } else if (action === 'decline') {
-    await trySendEmail(
-      {
-        to: details.patient_email,
-        subject: 'Update on your blood donor request',
-        text: `Hello ${details.patient_name || 'there'},
-
-Unfortunately, this donor is unable to help with your request. Please search for another available donor.
-
-SickleCare`,
-        html: layout(
-          'Donor request update',
-          `<p>Hello ${escapeHtml(details.patient_name || 'there')},</p>
-           <p>Unfortunately, this donor is unable to help with your request.</p>
-           <p>Please search for another available donor.</p>`,
-          'SickleCare donor network',
-        ),
-      },
-      { label: 'donor request declined', userId: details.patient_id },
-    );
+  } else if (req.body.action === 'decline') {
+    await trySendEmail(requestDeclinedMessage({ to: patient.email, patientName: patient.name }), {
+      label: 'donor request declined',
+      userId: details.patient_id,
+    });
   }
 
   return sendSuccess(res, {
     data: { donor_request: result.request },
-    message: `Donor request ${action}ed successfully`,
+    message: `Donor request ${action.done}`,
   });
 }

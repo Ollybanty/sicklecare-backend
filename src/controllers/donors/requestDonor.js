@@ -5,6 +5,7 @@ import { RULES } from '../../utils/constants.js';
 import { sendSuccess } from '../../utils/respond.js';
 import { trySendEmail } from '../../services/emailService.js';
 import { donorRequestMessage } from '../../services/donorEmails.js';
+import { askableDonorSql, isCompatible } from '../../services/donorRules.js';
 
 // POST /api/v1/donors/:id/requests
 // Access: Patient or caregiver
@@ -15,22 +16,7 @@ export async function requestDonor(req, res) {
   const patientId = req.user.id;
 
   const request = await withTransaction(async (client) => {
-    // Confirm that the selected donor exists and is available.
-    const donorResult = await client.query(
-      `SELECT d.user_id, u.email
-       FROM donors d
-       JOIN users u ON u.id = d.user_id
-       WHERE d.user_id = $1
-         AND d.is_available = true
-         AND d.user_id <> $2`,
-      [donorId, patientId],
-    );
-
-    if (donorResult.rows.length === 0) {
-      throw new AppError(404, 'DONOR_NOT_FOUND', 'This donor is unavailable');
-    }
-
-    // Retrieve the patient's blood group for the request.
+    // The patient's blood group decides which donors can help
     const healthResult = await client.query(
       `SELECT blood_group
        FROM health_info
@@ -48,7 +34,32 @@ export async function requestDonor(req, res) {
       );
     }
 
-    // Serialize requests from this patient to enforce the rolling 24-hour limit.
+    // Same rules as search
+    const donorResult = await client.query(
+      `SELECT d.blood_group, u.email
+       FROM donors d
+       JOIN users u ON u.id = d.user_id
+       WHERE d.user_id = $1
+         AND d.user_id <> $2
+         AND ${askableDonorSql('$3')}`,
+      [donorId, patientId, RULES.DONOR_REST_MONTHS],
+    );
+
+    const donor = donorResult.rows[0];
+
+    if (!donor) {
+      throw new AppError(404, 'DONOR_NOT_FOUND', 'This donor is not available right now');
+    }
+
+    if (!isCompatible(bloodGroup, donor.blood_group)) {
+      throw new AppError(
+        400,
+        'DONOR_NOT_COMPATIBLE',
+        `A ${donor.blood_group} donor can't give blood to a ${bloodGroup} patient`,
+      );
+    }
+
+    // Serialize requests from this patient to enforce the rolling 24 hour limit
     await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [patientId]);
 
     const countResult = await client.query(
@@ -67,7 +78,6 @@ export async function requestDonor(req, res) {
       );
     }
 
-    // Create the donor request.
     const insertResult = await client.query(
       `INSERT INTO donor_requests
          (patient_id, donor_id, blood_group, hospital, city, needed_by, message)
@@ -79,7 +89,7 @@ export async function requestDonor(req, res) {
 
     return {
       request: insertResult.rows[0],
-      donorEmail: donorResult.rows[0].email,
+      donorEmail: donor.email,
     };
   }).catch((err) => {
     if (err.code === '23505' && err.constraint === 'donor_requests_one_pending') {
@@ -92,7 +102,7 @@ export async function requestDonor(req, res) {
     throw err;
   });
 
-  // Email failure must not undo the successfully created request.
+  // Email failure must not undo the successfully created request
   await trySendEmail(
     donorRequestMessage({
       to: request.donorEmail,
