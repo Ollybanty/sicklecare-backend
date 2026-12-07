@@ -52,6 +52,8 @@ tags:
     description: Medications, their daily doses and dose reminders (patients and caregivers)
   - name: Appointments
     description: Clinic appointments and their reminder emails (patients and caregivers)
+  - name: Donor network
+    description: Voluntary blood donors, and patients asking them for help (any account can donate)
 
 security:
   - bearerAuth: []
@@ -1690,6 +1692,292 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/AppointmentNotFound' }
 
+  /donors/me:
+    get:
+      tags: [Donor network]
+      summary: Your donor profile
+      responses:
+        '200':
+          description: Your donor details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      donor: { $ref: '#/components/schemas/Donor' }
+                  message: { type: string, example: Donor profile retrieved successfully }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotADonor' }
+    put:
+      tags: [Donor network]
+      summary: Join the donor network, or change your donor details
+      description: |
+        Any account type can join. The whole record is replaced, except `is_available`, which
+        is kept when left out (a new donor starts available). Switch it off when you can't
+        donate, so patients don't find you.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/DonorInput'
+                - required: [blood_group, city]
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      donor: { $ref: '#/components/schemas/Donor' }
+                  message: { type: string, example: Donor profile saved successfully }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    delete:
+      tags: [Donor network]
+      summary: Leave the donor network
+      description: Removes your donor details and every request sent to you.
+      responses:
+        '200':
+          description: Left
+          content:
+            application/json:
+              example:
+                success: true
+                data: { user_id: 0b8f2c6e-7a1d-4c3b-9e5f-2a4d6c8e0f13 }
+                message: You have successfully left the donor network
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotADonor' }
+
+  /donors/search:
+    get:
+      tags: [Donor network]
+      summary: Find donors who can give to you
+      description: |
+        Lists available donors in a city whose blood group can give to yours, leaving out
+        anyone who donated in the last 3 months. The blood group and city default to the ones
+        in your health info and profile. Names and contacts are never shown here: send a
+        request, and they're shared once the donor accepts.
+
+        In a URL, `+` means a space, so send `A+` as `A%2B`.
+      parameters:
+        - name: blood_group
+          in: query
+          description: The patient's blood group. Defaults to the one in your health info.
+          schema: { type: string, enum: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] }
+        - name: city
+          in: query
+          description: Defaults to the city in your profile. Any case.
+          schema: { type: string, maxLength: 100 }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of donors
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      donors:
+                        type: array
+                        items: { $ref: '#/components/schemas/DonorSearchResult' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400':
+          description: |
+            A query value breaks a rule (`VALIDATION_ERROR`), or there's no blood group
+            (`BLOOD_GROUP_REQUIRED`) or city (`CITY_REQUIRED`) to search with
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                success: false
+                error:
+                  code: CITY_REQUIRED
+                  message: Provide a city or save one in your profile
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /donors/{id}/requests:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The donor's `user_id` from search
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Donor network]
+      summary: Ask a donor for blood
+      description: |
+        Uses the blood group in your health info, and emails the donor without your name or
+        contacts. The donor must pass the same checks as search: available, compatible, and
+        no donation in the last 3 months. At most 5 requests a day, and one pending request
+        to the same donor at a time.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DonorRequestInput' }
+      responses:
+        '201':
+          description: Sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      donor_request: { $ref: '#/components/schemas/DonorRequest' }
+                  message: { type: string, example: Donor request submitted successfully }
+        '400':
+          description: |
+            A field breaks a rule (`VALIDATION_ERROR`), your health info has no blood group
+            (`BLOOD_GROUP_REQUIRED`), or the donor's blood group can't give to yours
+            (`DONOR_NOT_COMPATIBLE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                success: false
+                error:
+                  code: DONOR_NOT_COMPATIBLE
+                  message: A A+ donor can't give blood to a O+ patient
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: |
+            No such donor, or they're unavailable, donated recently, closed their account, or
+            it's you
+          content:
+            application/json:
+              example:
+                success: false
+                error: { code: DONOR_NOT_FOUND, message: This donor is not available right now }
+        '409':
+          description: You already have a pending request to this donor
+          content:
+            application/json:
+              example:
+                success: false
+                error:
+                  code: REQUEST_ALREADY_PENDING
+                  message: You already have a pending request to this donor
+        '429':
+          description: 5 requests in the last 24 hours
+          content:
+            application/json:
+              example:
+                success: false
+                error:
+                  code: REQUEST_LIMIT_REACHED
+                  message: You have reached the daily donor request limit
+
+  /donor-requests:
+    get:
+      tags: [Donor network]
+      summary: Requests you received or sent
+      description: |
+        `?role=received` (the default) lists requests to you as a donor, and `?role=sent` the
+        ones you sent as a patient. The `contact_*` fields are the other side's, and stay null
+        until the request is accepted.
+      parameters:
+        - name: role
+          in: query
+          schema: { type: string, enum: [received, sent], default: received }
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, accepted, declined, cancelled] }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of requests, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      donor_requests:
+                        type: array
+                        items: { $ref: '#/components/schemas/DonorRequestListItem' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /donor-requests/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Donor network]
+      summary: Accept, decline or cancel a request
+      description: |
+        The donor can `accept` or `decline`, and the patient who sent it can `cancel`. Only a
+        pending request can change. On accept, both sides get an email with the other's name,
+        phone (when saved) and email. On decline, the patient gets an email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [accept, decline, cancel] }
+              example: { action: accept }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      donor_request: { $ref: '#/components/schemas/DonorRequest' }
+                  message: { type: string, example: Donor request accepted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404':
+          description: No such request, or it isn't yours to answer
+          content:
+            application/json:
+              example:
+                success: false
+                error: { code: REQUEST_NOT_FOUND, message: Donor request not found }
+        '409':
+          description: The request was already accepted, declined or cancelled
+          content:
+            application/json:
+              example:
+                success: false
+                error:
+                  code: REQUEST_ALREADY_CLOSED
+                  message: This donor request has already been responded to
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2090,6 +2378,84 @@ components:
         scheduled_at: '2026-12-09T10:30:00+01:00'
         notes: Bring blood results
 
+    Donor:
+      type: object
+      properties:
+        user_id: { type: string, format: uuid }
+        blood_group: { type: string, example: O+ }
+        city: { type: string, example: Lagos }
+        state: { type: string, nullable: true, example: Lagos }
+        is_available: { type: boolean, example: true }
+        last_donated_on: { type: string, format: date, nullable: true, example: '2026-06-14' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    DonorInput:
+      type: object
+      properties:
+        blood_group: { type: string, enum: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] }
+        city: { type: string, maxLength: 100 }
+        state: { type: string, maxLength: 100, nullable: true }
+        is_available:
+          { type: boolean, description: Kept as it is when left out. A new donor starts available. }
+        last_donated_on:
+          { type: string, format: date, nullable: true, description: Can't be in the future }
+      example:
+        blood_group: O+
+        city: Lagos
+        state: Lagos
+        is_available: true
+        last_donated_on: '2026-06-14'
+
+    DonorSearchResult:
+      type: object
+      description: No name or contacts until a request is accepted
+      properties:
+        user_id: { type: string, format: uuid }
+        blood_group: { type: string, example: O- }
+        city: { type: string, example: Lagos }
+        state: { type: string, nullable: true, example: Lagos }
+        last_donated_on: { type: string, format: date, nullable: true }
+
+    DonorRequestInput:
+      type: object
+      required: [hospital, city, needed_by]
+      properties:
+        hospital: { type: string, maxLength: 200 }
+        city: { type: string, maxLength: 100 }
+        needed_by: { type: string, format: date, description: Today or later, Lagos time }
+        message: { type: string, maxLength: 1000, nullable: true }
+      example:
+        hospital: LUTH
+        city: Lagos
+        needed_by: '2026-12-10'
+        message: Needed for a transfusion on Thursday morning
+
+    DonorRequest:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        patient_id: { type: string, format: uuid }
+        donor_id: { type: string, format: uuid }
+        blood_group: { type: string, description: The patient's, example: O+ }
+        hospital: { type: string, example: LUTH }
+        city: { type: string, example: Lagos }
+        needed_by: { type: string, format: date }
+        message: { type: string, nullable: true }
+        status: { type: string, enum: [pending, accepted, declined, cancelled] }
+        responded_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    DonorRequestListItem:
+      allOf:
+        - $ref: '#/components/schemas/DonorRequest'
+        - type: object
+          properties:
+            contact_name: { type: string, nullable: true, description: Null until accepted }
+            contact_phone: { type: string, nullable: true, description: Null until accepted }
+            contact_email: { type: string, nullable: true, description: Null until accepted }
+
   responses:
     ValidationError:
       description: A field is missing or breaks a rule. `details` lists every problem.
@@ -2120,7 +2486,7 @@ components:
             success: false
             error: { code: UNAUTHENTICATED, message: Please log in to continue }
     Forbidden:
-      description: Donor accounts can't use health routes
+      description: Donor accounts can't use health routes or search for donors
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -2184,4 +2550,13 @@ components:
             {
               success: false,
               error: { code: APPOINTMENT_NOT_FOUND, message: Appointment not found },
+            }
+    NotADonor:
+      description: You haven't joined the donor network
+      content:
+        application/json:
+          example:
+            {
+              success: false,
+              error: { code: NOT_A_DONOR, message: You have not joined the donor network },
             }

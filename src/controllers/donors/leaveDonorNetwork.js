@@ -1,17 +1,23 @@
 // to be handled by: Orji Onyinyechi Lilian
-import { notImplemented } from '../../utils/notImplemented.js';
+import { query } from '../../config/db.js';
+import { AppError } from '../../utils/AppError.js';
+import { sendSuccess } from '../../utils/respond.js';
 
-// DELETE /api/v1/donors/me
-// Access: Logged in (any account type)
-//
-// Task: Leave the donor network.
-//
-// Rules:
-//   - DELETE FROM donors WHERE user_id = $1. Their requests go too (ON DELETE CASCADE). Decide
-//     with your partner if you'd rather keep them by setting is_available = false instead.
-//
-// Tables: donors
-// Spec: proposal feature 9
+// Removes the authenticated user from the blood donor network.
 export async function leaveDonorNetwork(req, res) {
-  return notImplemented(res);
+  const { rows } = await query(
+    `DELETE FROM donors
+     WHERE user_id = $1
+     RETURNING user_id`,
+    [req.user.id],
+  );
+
+  if (rows.length === 0) {
+    throw new AppError(404, 'NOT_A_DONOR', 'You have not joined the donor network');
+  }
+
+  return sendSuccess(res, {
+    data: { user_id: rows[0].user_id },
+    message: 'You have successfully left the donor network',
+  });
 }
